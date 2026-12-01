@@ -2618,7 +2618,14 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       const internalIp = node.status?.addresses?.find((a) => a.type === 'InternalIP')?.address;
       const kubeletVer = node.status?.nodeInfo?.kubeletVersion || '';
       const cpuCap = node.status?.allocatable?.['cpu'] || '';
-      const memCap = node.status?.allocatable?.['memory'] || '';
+      const rawMemCap = node.status?.allocatable?.['memory'] || '';
+      const memCap = (() => {
+        const ki = rawMemCap.match(/^(\d+)Ki$/);
+        if (ki) return `${(Number(ki[1]) / (1024 * 1024)).toFixed(1)} GiB`;
+        const mi = rawMemCap.match(/^(\d+)Mi$/);
+        if (mi) return `${(Number(mi[1]) / 1024).toFixed(1)} GiB`;
+        return rawMemCap;
+      })();
       const scheduledPodsCount = pods.filter((p) => p.spec?.nodeName === name).length;
       const nodeStatus = !isReady ? 'Error' : pressureConds.length > 0 ? 'Warning' : 'Healthy';
       const existingNode = nodeMap.get(nodeId);

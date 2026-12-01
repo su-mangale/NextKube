@@ -47,7 +47,9 @@ import WidgetsRoundedIcon from '@mui/icons-material/WidgetsRounded';
 import PublishedWithChangesRoundedIcon from '@mui/icons-material/PublishedWithChangesRounded';
 import PauseCircleOutlineRoundedIcon from '@mui/icons-material/PauseCircleOutlineRounded';
 import PlayCircleOutlineRoundedIcon from '@mui/icons-material/PlayCircleOutlineRounded';
+import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import { useQueryClient } from '@tanstack/react-query';
+import { MONO_FONT_FAMILY } from '../theme/theme';
 import {
   useGitOpsApps,
   useFluxClusterState,
@@ -65,6 +67,7 @@ export interface GitOpsDashboardProps {
   embedded?: boolean;
   initialTab?: number; // 30: overview, 33: git repos, 34: oci, 35: bucket, 36: helm repos, 37: kustomizations, 38: hr, 39: image automation
   onClose?: () => void;
+  onSyncSidebarTab?: (tabIndex: number) => void;
 }
 
 export type GitOpsActiveTab = 'overview' | 'sources' | 'kustomizations' | 'helmreleases' | 'imageautomation' | 'history';
@@ -75,6 +78,7 @@ export default function GitOpsDashboard({
   embedded = true,
   initialTab = 30,
   onClose,
+  onSyncSidebarTab,
 }: GitOpsDashboardProps) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
@@ -112,6 +116,29 @@ export default function GitOpsDashboard({
     setActiveTab(res.topTab);
     setSourceFilter(res.sourceFilter);
   }, [initialTab]);
+
+  const handleTabSwitch = (nextTab: GitOpsActiveTab, nextSource?: string) => {
+    setActiveTab(nextTab);
+    if (nextSource !== undefined) {
+      setSourceFilter(nextSource);
+    }
+    if (!onSyncSidebarTab) return;
+    if (nextTab === 'overview') {
+      onSyncSidebarTab(30);
+    } else if (nextTab === 'sources') {
+      const targetSrc = nextSource ?? sourceFilter;
+      if (targetSrc === 'OCIRepository') onSyncSidebarTab(34);
+      else if (targetSrc === 'Bucket') onSyncSidebarTab(35);
+      else if (targetSrc === 'HelmRepository') onSyncSidebarTab(36);
+      else onSyncSidebarTab(33);
+    } else if (nextTab === 'kustomizations') {
+      onSyncSidebarTab(37);
+    } else if (nextTab === 'helmreleases') {
+      onSyncSidebarTab(38);
+    } else if (nextTab === 'imageautomation') {
+      onSyncSidebarTab(39);
+    }
+  };
 
   // Loading states
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -337,8 +364,13 @@ export default function GitOpsDashboard({
             Add Source (SOT)
           </Button>
 
-          {onClose && (
-            <IconButton size="small" onClick={onClose} sx={{ border: `1px solid ${theme.palette.divider}` }}>
+          {!embedded && onClose && (
+            <IconButton
+              size="small"
+              aria-label="Close GitOps view"
+              onClick={onClose}
+              sx={{ border: `1px solid ${theme.palette.divider}` }}
+            >
               <CloseRoundedIcon fontSize="small" />
             </IconButton>
           )}
@@ -349,7 +381,7 @@ export default function GitOpsDashboard({
       <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 3, bgcolor: isDark ? '#0f172a' : '#ffffff' }}>
         <Tabs
           value={activeTab}
-          onChange={(_, val) => setActiveTab(val)}
+          onChange={(_, val) => handleTabSwitch(val as GitOpsActiveTab)}
           sx={{
             minHeight: 44,
             '& .MuiTab-root': {
@@ -525,25 +557,49 @@ export default function GitOpsDashboard({
                     : 'FluxCD controllers and GitOps CRDs (source.toolkit.fluxcd.io, kustomize.toolkit.fluxcd.io) were not detected on this cluster.'}
                 </Alert>
               ) : (
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 1.5 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 1.5 }}>
                   {(fluxState?.controllers || []).map((c) => (
                     <Paper
                       key={`${c.namespace}-${c.name}`}
                       variant="outlined"
-                      sx={{ p: 1.5, borderRadius: 1.5, bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)' }}
+                      sx={{ p: 1.5, borderRadius: 1.5, bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)', minWidth: 0 }}
                     >
-                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5, gap: 1 }}>
-                        <Typography variant="caption" sx={{ fontWeight: 750, color: 'primary.main' }}>
-                          {c.name}
-                        </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5, gap: 1, minWidth: 0 }}>
+                        <Tooltip title={c.name}>
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              fontWeight: 700,
+                              fontFamily: MONO_FONT_FAMILY,
+                              fontSize: '0.74rem',
+                              color: 'primary.main',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              minWidth: 0,
+                            }}
+                          >
+                            {c.name}
+                          </Typography>
+                        </Tooltip>
                         <Chip
                           label={c.ready ? 'Ready' : c.status}
                           size="small"
                           color={c.ready ? 'success' : 'warning'}
-                          sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
+                          sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700, flexShrink: 0 }}
                         />
                       </Box>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{
+                          display: 'block',
+                          fontSize: '0.72rem',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {c.version} · {c.namespace} · {c.objects}
                       </Typography>
                     </Paper>
@@ -552,42 +608,244 @@ export default function GitOpsDashboard({
               )}
             </Paper>
 
+            {/* ACTIVE DELIVERY PIPELINES */}
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.75, gap: 1, flexWrap: 'wrap' }}>
+                <Box>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                    Active Delivery Pipelines
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.74rem' }}>
+                    Live Source → Reconciler delivery chains with direct reconcile and suspend controls
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => handleTabSwitch('sources', 'all')}
+                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', borderRadius: 1.5 }}
+                  >
+                    All Sources ({summaryMetrics.totalSources})
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => handleTabSwitch('kustomizations')}
+                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', borderRadius: 1.5 }}
+                  >
+                    Kustomizations ({fluxState?.kustomizations.length || 0})
+                  </Button>
+                </Box>
+              </Box>
+
+              {(() => {
+                const pipelines = [
+                  ...(fluxState?.kustomizations || []).map((k) => ({
+                    key: `ks-${k.id}`,
+                    id: k.id,
+                    kind: 'Kustomization' as const,
+                    name: k.name,
+                    namespace: k.namespace,
+                    sourceLabel: `${k.sourceKind}/${k.sourceName}`,
+                    detailLabel: k.path || './',
+                    ready: k.ready,
+                    suspended: k.suspended,
+                    lastReconciledAt: k.lastReconciledAt,
+                  })),
+                  ...(fluxState?.helmReleases || []).map((hr) => ({
+                    key: `hr-${hr.id}`,
+                    id: hr.id,
+                    kind: 'HelmRelease' as const,
+                    name: hr.name,
+                    namespace: hr.namespace,
+                    sourceLabel: `${hr.chartSourceKind}/${hr.chartSourceName}`,
+                    detailLabel: hr.chart ? `${hr.chart}${hr.version ? `@${hr.version}` : ''}` : 'Helm chart',
+                    ready: hr.ready,
+                    suspended: hr.suspended,
+                    lastReconciledAt: hr.lastReconciledAt,
+                  })),
+                ].slice(0, 6);
+
+                if (pipelines.length === 0) {
+                  return (
+                    <Box
+                      sx={{
+                        p: 2.5,
+                        borderRadius: 1.5,
+                        border: `1px dashed ${theme.palette.divider}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 2,
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                          No active delivery pipelines detected yet
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.74rem' }}>
+                          Connect a GitRepository, OCIRepository, or HelmRepository source to begin continuous reconciliation.
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
+                        onClick={() => setCreateDialogOpen(true)}
+                        sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.5 }}
+                      >
+                        Add Source (SOT)
+                      </Button>
+                    </Box>
+                  );
+                }
+
+                return (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    {pipelines.map((p) => (
+                      <Paper
+                        key={p.key}
+                        variant="outlined"
+                        sx={{
+                          px: 1.75,
+                          py: 1.15,
+                          borderRadius: 1.5,
+                          bgcolor: isDark ? 'rgba(255,255,255,0.02)' : '#ffffff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 1.5,
+                        }}
+                      >
+                        {/* Stage 1 -> Stage 2 */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flexWrap: 'wrap' }}>
+                          <Chip
+                            size="small"
+                            label={p.sourceLabel}
+                            sx={{
+                              height: 22,
+                              fontFamily: MONO_FONT_FAMILY,
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              bgcolor: isDark ? 'rgba(59,130,246,0.12)' : 'rgba(37,99,235,0.08)',
+                              color: isDark ? '#93c5fd' : '#1d4ed8',
+                              borderRadius: 1,
+                            }}
+                          />
+                          <ArrowForwardRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />
+                          <Box sx={{ minWidth: 0 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                              <Typography
+                                variant="body2"
+                                sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 700, fontSize: '0.78rem' }}
+                              >
+                                {p.kind}: {p.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.72rem' }}>
+                                ({p.namespace})
+                              </Typography>
+                            </Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.7rem', display: 'block' }}
+                            >
+                              {p.detailLabel}
+                            </Typography>
+                          </Box>
+                        </Box>
+
+                        {/* Stage 3: Status + Controls */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                          <Chip
+                            size="small"
+                            label={p.suspended ? 'Suspended' : p.ready ? 'Synced' : 'Reconciling'}
+                            color={p.suspended ? 'warning' : p.ready ? 'success' : 'info'}
+                            sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700 }}
+                          />
+                          {p.lastReconciledAt && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.7rem' }}
+                            >
+                              {p.lastReconciledAt}
+                            </Typography>
+                          )}
+                          <Tooltip title="Trigger Reconcile">
+                            <span>
+                              <IconButton
+                                size="small"
+                                aria-label={`Reconcile ${p.kind} ${p.name}`}
+                                disabled={syncingId === p.id}
+                                onClick={() => handleReconcileFlux(p.kind, p.id, p.name)}
+                                sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1 }}
+                              >
+                                <SyncRoundedIcon sx={{ fontSize: 15 }} />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          <Tooltip title={p.suspended ? 'Resume Reconciliation' : 'Suspend Reconciliation'}>
+                            <span>
+                              <IconButton
+                                size="small"
+                                aria-label={`${p.suspended ? 'Resume' : 'Suspend'} ${p.kind} ${p.name}`}
+                                disabled={syncingId === p.id}
+                                onClick={() => handleToggleSuspend(p.kind, p.id, p.name)}
+                                sx={{ border: `1px solid ${theme.palette.divider}`, borderRadius: 1 }}
+                              >
+                                {p.suspended ? (
+                                  <PlayCircleOutlineRoundedIcon sx={{ fontSize: 15 }} />
+                                ) : (
+                                  <PauseCircleOutlineRoundedIcon sx={{ fontSize: 15 }} />
+                                )}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        </Box>
+                      </Paper>
+                    ))}
+                  </Box>
+                );
+              })()}
+            </Paper>
+
             {/* QUICK ACTIONS OVERVIEW */}
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
-              <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>
+              <Paper variant="outlined" sx={{ p: 2.25, borderRadius: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.75 }}>
                   Source of Truth (SOT) Status
                 </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2, fontSize: '0.8rem' }}>
-                  Manage multiple repositories, OCI artifacts, and S3 buckets feeding your cluster state.
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.75, fontSize: '0.8rem' }}>
+                  Manage Git repositories, OCI artifacts, and S3 buckets feeding your cluster state.
                 </Typography>
                 <Button
                   variant="outlined"
                   size="small"
-                  onClick={() => {
-                    setActiveTab('sources');
-                    setSourceFilter('all');
-                  }}
-                  sx={{ textTransform: 'none', fontWeight: 700 }}
+                  onClick={() => handleTabSwitch('sources', 'all')}
+                  sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.5 }}
                 >
                   View All Sources ({summaryMetrics.totalSources})
                 </Button>
               </Paper>
 
-              <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>
-                  Automated Reconciliation Policies
+              <Paper variant="outlined" sx={{ p: 2.25, borderRadius: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.75 }}>
+                  Helm Releases &amp; Image Automation
                 </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2, fontSize: '0.8rem' }}>
-                  Monitor declarative diffs, prune orphan resources, and inspect automated Git rollouts.
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.75, fontSize: '0.8rem' }}>
+                  Monitor declarative Helm releases, inspect diffs, and manage automated tag policies.
                 </Typography>
                 <Button
                   variant="outlined"
                   size="small"
-                  onClick={() => setActiveTab('kustomizations')}
-                  sx={{ textTransform: 'none', fontWeight: 700 }}
+                  onClick={() => handleTabSwitch('helmreleases')}
+                  sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.5 }}
                 >
-                  Inspect Kustomizations & Diffs
+                  Inspect Helm Releases ({fluxState?.helmReleases.length || 0})
                 </Button>
               </Paper>
             </Box>
@@ -613,7 +871,7 @@ export default function GitOpsDashboard({
                   label={pill.label}
                   size="small"
                   clickable
-                  onClick={() => setSourceFilter(pill.id)}
+                  onClick={() => handleTabSwitch('sources', pill.id)}
                   color={sourceFilter === pill.id ? 'primary' : 'default'}
                   variant={sourceFilter === pill.id ? 'filled' : 'outlined'}
                   sx={{ fontWeight: 700, fontSize: '0.72rem' }}

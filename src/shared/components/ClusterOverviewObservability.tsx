@@ -41,6 +41,7 @@ import {
 } from '../types/dashboard.types';
 import { ClusterInfo } from '../context/cluster-context';
 import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
+import { formatK8sMemory, formatMiddleTruncate } from '../utils/formatters';
 import { StatusBadge } from './StatusBadge';
 
 export interface ClusterOverviewObservabilityProps {
@@ -59,22 +60,8 @@ export interface ClusterOverviewObservabilityProps {
   ingresses: K8sIngress[];
   onNavigateTab: (tabIndex: number) => void;
   onOpenConsole?: () => void;
+  onOpenLogs?: (resource: any, kind: string) => void;
   onRefresh?: () => void;
-}
-
-function formatK8sMemory(raw?: string): string {
-  if (!raw) return '—';
-  const kiMatch = raw.match(/^(\d+)Ki$/);
-  if (kiMatch) {
-    const gib = Number(kiMatch[1]) / (1024 * 1024);
-    return `${gib.toFixed(1)} GiB`;
-  }
-  const miMatch = raw.match(/^(\d+)Mi$/);
-  if (miMatch) {
-    const gib = Number(miMatch[1]) / 1024;
-    return `${gib.toFixed(1)} GiB`;
-  }
-  return raw;
 }
 
 interface RadialGaugeProps {
@@ -156,6 +143,7 @@ export function ClusterOverviewObservability({
   ingresses = [],
   onNavigateTab,
   onOpenConsole,
+  onOpenLogs,
   onRefresh: _onRefresh,
 }: ClusterOverviewObservabilityProps) {
   const muiTheme = useTheme();
@@ -243,6 +231,67 @@ export function ClusterOverviewObservability({
   const nodeReadyPct = (readyNodes.length / nodeTotalSafe) * 100;
 
   const healthScore = healthData?.score ?? (failedPods.length === 0 && readyNodes.length === nodes.length ? 100 : 88);
+  const healthBreakdown = `${healthData?.anomalies?.length ?? 0} anomalies · ${failedPods.length} failing pods · ${nodes.length - readyNodes.length} unready nodes`;
+
+  const triageItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      kind: 'pods' | 'deployments' | 'events';
+      severity: 'error' | 'warning';
+      name: string;
+      subtitle: string;
+      resource?: any;
+      tabIndex: number;
+    }> = [];
+
+    for (const pod of failedPods) {
+      items.push({
+        id: `pod-${pod.namespace}-${pod.name}`,
+        kind: 'pods',
+        severity: 'error',
+        name: pod.name,
+        subtitle: `${pod.namespace} · ${pod.status} (${pod.restarts} restarts)`,
+        resource: pod,
+        tabIndex: 1,
+      });
+    }
+    for (const pod of pendingPods) {
+      items.push({
+        id: `pend-${pod.namespace}-${pod.name}`,
+        kind: 'pods',
+        severity: 'warning',
+        name: pod.name,
+        subtitle: `${pod.namespace} · Pending scheduling`,
+        resource: pod,
+        tabIndex: 1,
+      });
+    }
+    for (const dep of deployments) {
+      if ((dep.readyReplicas || 0) < (dep.replicas || 0)) {
+        items.push({
+          id: `dep-${dep.namespace}-${dep.name}`,
+          kind: 'deployments',
+          severity: dep.readyReplicas === 0 ? 'error' : 'warning',
+          name: dep.name,
+          subtitle: `${dep.namespace} · ${dep.readyReplicas}/${dep.replicas} ready`,
+          resource: dep,
+          tabIndex: 2,
+        });
+      }
+    }
+    for (const ev of warningEvents.slice(0, 4)) {
+      items.push({
+        id: `ev-${ev.id || ev.object}-${ev.reason}`,
+        kind: 'events',
+        severity: 'warning',
+        name: ev.object || ev.reason || 'Warning',
+        subtitle: `${ev.reason}: ${(ev.message || '').slice(0, 64)}`,
+        tabIndex: 20,
+      });
+    }
+
+    return items.slice(0, 6);
+  }, [failedPods, pendingPods, deployments, warningEvents]);
 
   const matrixItems = [
     {
@@ -297,32 +346,34 @@ export function ClusterOverviewObservability({
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {/* 1. Cluster Hero Overview Bar */}
+      {/* 1. Architectural Telemetry Ribbon */}
       <Card
         variant="outlined"
         sx={{
-          p: { xs: 2, sm: 2.5 },
-          borderRadius: 2.5,
+          p: { xs: 1.75, sm: 2.25 },
+          borderRadius: 2,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: 2,
-          background: isDark
-            ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(17, 21, 30, 0.95) 55%)'
-            : 'linear-gradient(135deg, rgba(37, 99, 235, 0.05) 0%, #ffffff 55%)',
+          bgcolor: isDark ? '#11151e' : '#ffffff',
         }}
       >
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.55 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
             <Typography variant="h3" sx={{ fontWeight: 600, letterSpacing: '-0.02em', color: 'text.primary' }}>
               {clusterMeta?.name || 'Kubernetes Cluster'}
             </Typography>
-            <StatusBadge
-              label={`Health ${healthScore}%`}
-              tone={healthScore >= 90 ? 'success' : healthScore >= 70 ? 'warning' : 'error'}
-              mono
-            />
+            <Tooltip title={healthBreakdown} arrow>
+              <Box component="span" sx={{ display: 'inline-flex', cursor: 'help' }}>
+                <StatusBadge
+                  label={`Health ${healthScore}%`}
+                  tone={healthScore >= 90 ? 'success' : healthScore >= 70 ? 'warning' : 'error'}
+                  mono
+                />
+              </Box>
+            </Tooltip>
             {clusterMeta?.version && (
               <StatusBadge label={clusterMeta.version} tone="neutral" dot={false} mono />
             )}
@@ -387,11 +438,11 @@ export function ClusterOverviewObservability({
               {hasRealCpu ? `${cpuPercent}%` : `${cpuCoresTotal} vCPU`}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.65, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}>
-              {hasRealCpu ? `${cpuCoresUsed} / ${cpuCoresTotal} cores reserved` : `Total cluster CPU capacity`}
+              {hasRealCpu ? `${cpuCoresUsed} / ${cpuCoresTotal} cores reserved` : 'Allocatable cluster capacity'}
             </Typography>
           </Box>
           <RadialGauge
-            percent={hasRealCpu ? cpuPercent : nodes.length > 0 ? 100 : 0}
+            percent={hasRealCpu ? cpuPercent : 0}
             label={hasRealCpu ? `${cpuPercent}%` : `${cpuCoresTotal}c`}
             color={cpuPercent > 85 ? '#ef4444' : cpuPercent > 70 ? '#f59e0b' : '#3b82f6'}
             trackColor={trackColor}
@@ -418,11 +469,11 @@ export function ClusterOverviewObservability({
               {hasRealMem ? `${memPercent}%` : `${memGibTotal} GiB`}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.65, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}>
-              {hasRealMem ? `${memGibUsed} / ${memGibTotal} GiB in use` : `Total cluster memory pool`}
+              {hasRealMem ? `${memGibUsed} / ${memGibTotal} GiB in use` : 'Allocatable memory pool'}
             </Typography>
           </Box>
           <RadialGauge
-            percent={hasRealMem ? memPercent : nodes.length > 0 ? 100 : 0}
+            percent={hasRealMem ? memPercent : 0}
             label={hasRealMem ? `${memPercent}%` : `${memGibTotal}G`}
             color={memPercent > 85 ? '#ef4444' : memPercent > 70 ? '#f59e0b' : '#10b981'}
             trackColor={trackColor}
@@ -576,7 +627,249 @@ export function ClusterOverviewObservability({
         </Card>
       </Box>
 
-      {/* 3. Workload & Network Inventory */}
+      {/* 3. Asymmetric 65% / 35% Bento: Node Capacity Heatmap + Needs Attention Triage */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: '1.75fr 1fr' },
+          gap: 2,
+        }}
+      >
+        {/* Left: Interactive Node Capacity Heatmap */}
+        <Card variant="outlined" sx={{ p: 2.25, borderRadius: 2.25, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <DnsIcon aria-hidden="true" sx={{ color: 'text.secondary', fontSize: 18 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                Node Capacity Heatmap
+              </Typography>
+              <StatusBadge label={`${readyNodes.length}/${nodes.length} ready`} tone={readyNodes.length === nodes.length ? 'success' : 'warning'} mono />
+            </Box>
+            <Button
+              size="small"
+              variant="outlined"
+              endIcon={<ArrowForwardIcon aria-hidden="true" sx={{ fontSize: 14 }} />}
+              onClick={() => onNavigateTab(15)}
+              sx={{ height: 28, px: 1.2 }}
+            >
+              Nodes
+            </Button>
+          </Box>
+
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', xl: 'repeat(3, 1fr)' },
+              gap: 1.25,
+            }}
+          >
+            {nodes.slice(0, 6).map((node) => {
+              const isReady = node.status === 'Ready';
+              const scheduled = node.podCount ?? podsByNode[node.name] ?? 0;
+              const podCap = parseInt(node.podsCapacity || '110', 10) || 110;
+              const podPct = Math.min(Math.round((scheduled / podCap) * 100), 100);
+              return (
+                <Box
+                  key={node.name}
+                  onClick={() => onNavigateTab(15)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onNavigateTab(15);
+                    }
+                  }}
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 1.75,
+                    border: '1px solid',
+                    borderColor: isReady ? 'divider' : 'error.main',
+                    bgcolor: isDark ? '#0d1017' : '#f9fafc',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.9,
+                    transition: `border-color 140ms ${EASE_OUT}, background-color 140ms ${EASE_OUT}`,
+                    '@media (hover: hover) and (pointer: fine)': {
+                      '&:hover': {
+                        bgcolor: isDark ? '#161b26' : '#f1f4f9',
+                        borderColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.22)',
+                      },
+                    },
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}>
+                    <Tooltip title={node.name}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          fontFamily: MONO_FONT_FAMILY,
+                          fontWeight: 650,
+                          fontSize: '0.76rem',
+                          color: 'text.primary',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {formatMiddleTruncate(node.name, 22)}
+                      </Typography>
+                    </Tooltip>
+                    <Box
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        flexShrink: 0,
+                        bgcolor: isReady ? '#10b981' : '#ef4444',
+                      }}
+                    />
+                  </Box>
+
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.71rem', fontFamily: MONO_FONT_FAMILY }}>
+                    {node.roles || 'worker'} · {node.cpuAllocatable || node.cpuCapacity || '—'}c · {formatK8sMemory(node.memoryAllocatable || node.memoryCapacity)}
+                  </Typography>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <LinearProgress
+                      variant="determinate"
+                      value={podPct}
+                      color={podPct > 85 ? 'error' : podPct > 70 ? 'warning' : 'primary'}
+                      sx={{ flexGrow: 1, height: 5, borderRadius: 99, bgcolor: trackColor }}
+                    />
+                    <Typography variant="caption" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.71rem', color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                      {scheduled}/{podCap}
+                    </Typography>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+        </Card>
+
+        {/* Right: Needs Attention Triage Queue */}
+        <Card variant="outlined" sx={{ p: 2.25, borderRadius: 2.25, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <WarningAmberIcon aria-hidden="true" sx={{ color: triageItems.length > 0 ? 'warning.main' : 'success.main', fontSize: 18 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                Needs Attention
+              </Typography>
+            </Box>
+            <StatusBadge
+              label={triageItems.length === 0 ? 'Nominal' : `${triageItems.length} queued`}
+              tone={triageItems.length === 0 ? 'success' : 'warning'}
+              mono
+            />
+          </Box>
+
+          {triageItems.length === 0 ? (
+            <Box
+              sx={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.25,
+                p: 1.75,
+                borderRadius: 1.75,
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(16, 185, 129, 0.24)' : 'rgba(5, 150, 105, 0.2)',
+                bgcolor: isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(5, 150, 105, 0.05)',
+              }}
+            >
+              <CheckCircleRoundedIcon aria-hidden="true" sx={{ color: 'success.main', fontSize: 20, flexShrink: 0 }} />
+              <Typography variant="body2" sx={{ fontWeight: 500, color: 'text.primary' }}>
+                All workloads & nodes nominal. No failing pods or degraded rollouts detected.
+              </Typography>
+            </Box>
+          ) : (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.85 }}>
+              {triageItems.map((item) => (
+                <Box
+                  key={item.id}
+                  sx={{
+                    px: 1.25,
+                    py: 0.9,
+                    borderRadius: 1.5,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    bgcolor: isDark ? '#0d1017' : '#f9fafc',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                  }}
+                >
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                      <Box
+                        sx={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          flexShrink: 0,
+                          bgcolor: item.severity === 'error' ? '#ef4444' : '#f59e0b',
+                        }}
+                      />
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          fontFamily: MONO_FONT_FAMILY,
+                          fontWeight: 650,
+                          fontSize: '0.74rem',
+                          color: 'text.primary',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {item.name}
+                      </Typography>
+                    </Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{
+                        display: 'block',
+                        pl: 1.65,
+                        fontSize: '0.7rem',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {item.subtitle}
+                    </Typography>
+                  </Box>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+                    {item.resource && onOpenLogs && (item.kind === 'pods' || item.kind === 'deployments') && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => onOpenLogs(item.resource, item.kind)}
+                        sx={{ minWidth: 'auto', height: 24, px: 0.9, fontSize: '0.71rem' }}
+                      >
+                        Logs
+                      </Button>
+                    )}
+                    <Button
+                      size="small"
+                      onClick={() => onNavigateTab(item.tabIndex)}
+                      sx={{ minWidth: 'auto', height: 24, px: 0.85, fontSize: '0.71rem' }}
+                    >
+                      View
+                    </Button>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Card>
+      </Box>
+
+      {/* 4. Workload & Network Inventory */}
       <Card variant="outlined" sx={{ p: 2.25, borderRadius: 2.25 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.75, flexWrap: 'wrap', gap: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'text.primary' }}>

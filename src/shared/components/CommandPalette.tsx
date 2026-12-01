@@ -8,6 +8,7 @@ import {
   TextField,
   InputAdornment,
   Paper,
+  Button,
   useTheme,
   alpha,
 } from '@mui/material';
@@ -54,6 +55,13 @@ import AutoAwesomeMotionRoundedIcon from '@mui/icons-material/AutoAwesomeMotionR
 import PublishedWithChangesRoundedIcon from '@mui/icons-material/PublishedWithChangesRounded';
 import { useColorMode } from '../theme/theme-registry';
 import { MONO_FONT_FAMILY } from '../theme/theme';
+import {
+  K8sPod,
+  K8sDeployment,
+  K8sService,
+  K8sIngress,
+  K8sNode,
+} from '../types/dashboard.types';
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -61,9 +69,17 @@ export interface CommandPaletteProps {
   clusters?: Array<{ id: string; name: string }>;
   namespaces?: string[];
   currentClusterId?: string;
+  pods?: K8sPod[];
+  deployments?: K8sDeployment[];
+  services?: K8sService[];
+  ingresses?: K8sIngress[];
+  nodes?: K8sNode[];
   onSwitchCluster?: (clusterId: string) => void;
   onSelectNamespace?: (namespace: string) => void;
   onNavigateTab?: (tabIndex: number) => void;
+  onInspectResource?: (resource: any, kind: string, targetTab: number) => void;
+  onOpenResourceLogs?: (resource: any, kind: 'pods' | 'deployments') => void;
+  onOpenResourceExec?: (resource: any) => void;
   onOpenConsole?: () => void;
   onOpenCreate?: () => void;
   onOpenPortForward?: () => void;
@@ -89,6 +105,8 @@ interface PaletteActionItem {
   category: string;
   shortcut?: string;
   icon: React.ReactNode;
+  statusTone?: 'success' | 'warning' | 'error' | 'neutral';
+  quickActions?: Array<{ label: string; onClick: () => void }>;
   action: () => void;
 }
 
@@ -98,9 +116,17 @@ export function CommandPalette({
   clusters = [],
   namespaces = [],
   currentClusterId,
+  pods = [],
+  deployments = [],
+  services = [],
+  ingresses = [],
+  nodes = [],
   onSwitchCluster,
   onSelectNamespace,
   onNavigateTab,
+  onInspectResource,
+  onOpenResourceLogs,
+  onOpenResourceExec,
   onOpenConsole,
   onOpenCreate,
   onOpenPortForward,
@@ -118,6 +144,7 @@ export function CommandPalette({
   const [query, setQuery] = useState<string>('');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   // Focus input when modal opens
   useEffect(() => {
@@ -356,17 +383,197 @@ export function CommandPalette({
     toggleColorMode,
   ]);
 
-  // Filter items by search query
+  // Scroll active result into view on keyboard navigation
+  useEffect(() => {
+    if (!open) return;
+    itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, open]);
+
+  // Live Kubernetes resource matches surfaced when the user types a search query
+  const liveResourceItems: PaletteActionItem[] = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+
+    const results: PaletteActionItem[] = [];
+
+    const openInspected = (resource: any, kind: string, targetTab: number) => {
+      onClose();
+      if (onInspectResource) {
+        onInspectResource(resource, kind, targetTab);
+      } else {
+        onNavigateTab?.(targetTab);
+      }
+    };
+
+    const podMatches = (pods || [])
+      .filter((p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.namespace && p.namespace.toLowerCase().includes(q)) ||
+        (p.status && p.status.toLowerCase().includes(q)) ||
+        (p.node && p.node.toLowerCase().includes(q)) ||
+        (p.ip && p.ip.toLowerCase().includes(q))
+      )
+      .slice(0, 8);
+
+    podMatches.forEach((pod) => {
+      const st = (pod.status || '').toLowerCase();
+      const statusTone: PaletteActionItem['statusTone'] =
+        st === 'running' || st === 'completed' || st === 'succeeded'
+          ? 'success'
+          : st === 'pending' || st === 'containercreating'
+            ? 'warning'
+            : 'error';
+      results.push({
+        id: `live-pod-${pod.namespace}-${pod.name}`,
+        title: pod.name,
+        subtitle: `${pod.namespace} · ${pod.status}${pod.node ? ` · ${pod.node}` : ''}`,
+        category: 'Pod',
+        statusTone,
+        icon: <MemoryIcon fontSize="small" sx={{ color: '#f59e0b' }} />,
+        quickActions: [
+          ...(onOpenResourceLogs
+            ? [{
+                label: 'Logs',
+                onClick: () => {
+                  onClose();
+                  onOpenResourceLogs(pod, 'pods');
+                },
+              }]
+            : []),
+          ...(onOpenResourceExec
+            ? [{
+                label: 'Shell',
+                onClick: () => {
+                  onClose();
+                  onOpenResourceExec(pod);
+                },
+              }]
+            : []),
+        ],
+        action: () => openInspected(pod, 'Pod', 1),
+      });
+    });
+
+    const deployMatches = (deployments || [])
+      .filter((d) =>
+        d.name.toLowerCase().includes(q) ||
+        (d.namespace && d.namespace.toLowerCase().includes(q)) ||
+        (d.image && d.image.toLowerCase().includes(q))
+      )
+      .slice(0, 5);
+
+    deployMatches.forEach((dep) => {
+      const ready = dep.readyReplicas ?? 0;
+      const desired = dep.replicas ?? 0;
+      results.push({
+        id: `live-deploy-${dep.namespace}-${dep.name}`,
+        title: dep.name,
+        subtitle: `${dep.namespace} · ${ready}/${desired} ready${dep.image ? ` · ${dep.image}` : ''}`,
+        category: 'Deployment',
+        statusTone: ready === desired && desired > 0 ? 'success' : 'warning',
+        icon: <LayersIcon fontSize="small" sx={{ color: '#a855f7' }} />,
+        quickActions: onOpenResourceLogs
+          ? [{
+              label: 'Logs',
+              onClick: () => {
+                onClose();
+                onOpenResourceLogs(dep, 'deployments');
+              },
+            }]
+          : undefined,
+        action: () => openInspected(dep, 'Deployment', 2),
+      });
+    });
+
+    const serviceMatches = (services || [])
+      .filter((s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.namespace && s.namespace.toLowerCase().includes(q)) ||
+        (s.type && s.type.toLowerCase().includes(q)) ||
+        ((s.clusterIP || s.clusterIp || '').toLowerCase().includes(q))
+      )
+      .slice(0, 4);
+
+    serviceMatches.forEach((svc) => {
+      const clusterIp = svc.clusterIP || svc.clusterIp || 'ClusterIP';
+      results.push({
+        id: `live-svc-${svc.namespace}-${svc.name}`,
+        title: svc.name,
+        subtitle: `${svc.namespace} · ${svc.type} · ${clusterIp}${svc.ports ? ` (${svc.ports})` : ''}`,
+        category: 'Service',
+        statusTone: 'success',
+        icon: <RouterIcon fontSize="small" sx={{ color: '#38bdf8' }} />,
+        action: () => openInspected(svc, 'Service', 8),
+      });
+    });
+
+    const nodeMatches = (nodes || [])
+      .filter((n) =>
+        n.name.toLowerCase().includes(q) ||
+        (n.status && n.status.toLowerCase().includes(q)) ||
+        (n.internalIp && n.internalIp.toLowerCase().includes(q))
+      )
+      .slice(0, 4);
+
+    nodeMatches.forEach((node) => {
+      results.push({
+        id: `live-node-${node.name}`,
+        title: node.name,
+        subtitle: `${node.status} · ${node.roles || node.role || 'worker'} · ${node.internalIp || node.version}`,
+        category: 'Node',
+        statusTone: node.status === 'Ready' ? 'success' : 'error',
+        icon: <DnsIcon fontSize="small" sx={{ color: '#06b6d4' }} />,
+        action: () => openInspected(node, 'Node', 15),
+      });
+    });
+
+    const ingressMatches = (ingresses || [])
+      .filter((ing) =>
+        ing.name.toLowerCase().includes(q) ||
+        (ing.namespace && ing.namespace.toLowerCase().includes(q)) ||
+        (ing.hosts && ing.hosts.toLowerCase().includes(q))
+      )
+      .slice(0, 3);
+
+    ingressMatches.forEach((ing) => {
+      results.push({
+        id: `live-ing-${ing.namespace}-${ing.name}`,
+        title: ing.name,
+        subtitle: `${ing.namespace} · ${ing.hosts || ing.address || 'Ingress rule'}`,
+        category: 'Ingress',
+        statusTone: 'neutral',
+        icon: <LanguageIcon fontSize="small" sx={{ color: '#0ea5e9' }} />,
+        action: () => openInspected(ing, 'Ingress', 9),
+      });
+    });
+
+    return results;
+  }, [
+    query,
+    pods,
+    deployments,
+    services,
+    nodes,
+    ingresses,
+    onClose,
+    onInspectResource,
+    onNavigateTab,
+    onOpenResourceLogs,
+    onOpenResourceExec,
+  ]);
+
+  // Filter items by search query (live resources appear first when searching)
   const filteredItems = useMemo(() => {
     if (!query.trim()) return allItems;
     const q = query.toLowerCase();
-    return allItems.filter(
+    const matchedCommands = allItems.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         (item.subtitle && item.subtitle.toLowerCase().includes(q)) ||
         item.category.toLowerCase().includes(q)
     );
-  }, [allItems, query]);
+    return [...liveResourceItems, ...matchedCommands];
+  }, [allItems, liveResourceItems, query]);
 
   // Keyboard navigation inside palette
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -414,7 +621,7 @@ export function CommandPalette({
           inputRef={inputRef}
           fullWidth
           size="small"
-          placeholder="Jump to cluster view, namespace, or command..."
+          placeholder="Search pods, deployments, services, nodes, or commands..."
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -461,122 +668,201 @@ export function CommandPalette({
       </Box>
 
       {/* RESULTS LIST */}
-      <Box sx={{ maxHeight: 420, overflowY: 'auto', p: 1 }}>
-        {filteredItems.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              No matching commands or resources for &ldquo;{query}&rdquo;
-            </Typography>
-          </Box>
-        ) : (
-          filteredItems.map((item, index) => {
-            const isSelected = selectedIndex === index;
-            return (
-              <Paper
-                key={item.id}
-                elevation={0}
-                onClick={() => item.action()}
-                onMouseEnter={() => setSelectedIndex(index)}
-                sx={{
-                  p: 1,
-                  px: 1.25,
-                  mb: 0.35,
-                  borderRadius: 1.5,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                  bgcolor: isSelected
-                    ? isDark
-                      ? alpha(theme.palette.primary.main, 0.15)
-                      : alpha(theme.palette.primary.main, 0.08)
-                    : 'transparent',
-                  border: `1px solid ${isSelected ? alpha(theme.palette.primary.main, 0.35) : 'transparent'}`,
-                }}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-                  <Box
-                    sx={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 1.25,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
-                    }}
-                  >
-                    {item.icon}
-                  </Box>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography
-                      variant="body2"
+      <Box sx={{ position: 'relative' }}>
+        <Box sx={{ maxHeight: 420, overflowY: 'auto', p: 1, pb: filteredItems.length > 6 ? 3 : 1 }}>
+          {filteredItems.length === 0 ? (
+            <Box sx={{ py: 6, textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                No matching commands or resources for &ldquo;{query}&rdquo;
+              </Typography>
+            </Box>
+          ) : (
+            filteredItems.map((item, index) => {
+              const isSelected = selectedIndex === index;
+              const statusDotColor =
+                item.statusTone === 'success'
+                  ? '#10b981'
+                  : item.statusTone === 'warning'
+                    ? '#f59e0b'
+                    : item.statusTone === 'error'
+                      ? '#ef4444'
+                      : '#64748b';
+              return (
+                <Paper
+                  key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[index] = el;
+                  }}
+                  elevation={0}
+                  onClick={() => item.action()}
+                  onMouseEnter={() => setSelectedIndex(index)}
+                  sx={{
+                    p: 1,
+                    px: 1.25,
+                    mb: 0.35,
+                    borderRadius: 1.5,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                    cursor: 'pointer',
+                    bgcolor: isSelected
+                      ? isDark
+                        ? alpha(theme.palette.primary.main, 0.15)
+                        : alpha(theme.palette.primary.main, 0.08)
+                      : 'transparent',
+                    border: `1px solid ${isSelected ? alpha(theme.palette.primary.main, 0.35) : 'transparent'}`,
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+                    <Box
                       sx={{
-                        fontWeight: 600,
-                        fontSize: '0.82rem',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        position: 'relative',
+                        width: 28,
+                        height: 28,
+                        borderRadius: 1.25,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
                       }}
                     >
-                      {item.title}
-                    </Typography>
-                    {item.subtitle && (
+                      {item.icon}
+                      {item.statusTone && (
+                        <Box
+                          sx={{
+                            position: 'absolute',
+                            top: -2,
+                            right: -2,
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            bgcolor: statusDotColor,
+                            border: `1.5px solid ${isDark ? '#101319' : '#ffffff'}`,
+                          }}
+                        />
+                      )}
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
                       <Typography
-                        variant="caption"
-                        color="text.secondary"
+                        variant="body2"
                         sx={{
-                          fontSize: '0.72rem',
-                          display: 'block',
+                          fontWeight: 600,
+                          fontSize: '0.82rem',
+                          fontFamily: item.statusTone ? MONO_FONT_FAMILY : 'inherit',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {item.subtitle}
+                        {item.title}
                       </Typography>
-                    )}
+                      {item.subtitle && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{
+                            fontSize: '0.72rem',
+                            display: 'block',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {item.subtitle}
+                        </Typography>
+                      )}
+                    </Box>
                   </Box>
-                </Box>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, flexShrink: 0 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      fontSize: '0.68rem',
-                      color: 'text.secondary',
-                      fontWeight: 500,
-                      px: 0.75,
-                      py: 0.2,
-                      borderRadius: 1,
-                      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
-                    }}
-                  >
-                    {item.category}
-                  </Typography>
-                  {item.shortcut && (
-                    <Box
-                      component="kbd"
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+                    {item.quickActions && item.quickActions.length > 0 && (
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        {item.quickActions.map((qa) => (
+                          <Button
+                            key={qa.label}
+                            size="small"
+                            variant="outlined"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              qa.onClick();
+                            }}
+                            sx={{
+                              minWidth: 0,
+                              px: 0.85,
+                              py: 0.15,
+                              fontSize: '0.7rem',
+                              fontWeight: 600,
+                              textTransform: 'none',
+                              borderRadius: 1,
+                              lineHeight: 1.35,
+                              borderColor: theme.palette.divider,
+                              color: 'text.primary',
+                              '&:hover': {
+                                borderColor: theme.palette.primary.main,
+                                color: 'primary.main',
+                                bgcolor: alpha(theme.palette.primary.main, 0.08),
+                              },
+                            }}
+                          >
+                            {qa.label}
+                          </Button>
+                        ))}
+                      </Box>
+                    )}
+                    <Typography
+                      variant="caption"
                       sx={{
-                        px: 0.65,
-                        py: 0.15,
-                        fontSize: '0.65rem',
-                        fontFamily: MONO_FONT_FAMILY,
-                        fontWeight: 500,
-                        borderRadius: 1,
-                        border: `1px solid ${theme.palette.divider}`,
-                        bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.04)',
+                        fontSize: '0.7rem',
                         color: 'text.secondary',
+                        fontWeight: 500,
+                        px: 0.75,
+                        py: 0.2,
+                        borderRadius: 1,
+                        bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
                       }}
                     >
-                      {item.shortcut}
-                    </Box>
-                  )}
-                </Box>
-              </Paper>
-            );
-          })
+                      {item.category}
+                    </Typography>
+                    {item.shortcut && (
+                      <Box
+                        component="kbd"
+                        sx={{
+                          px: 0.65,
+                          py: 0.15,
+                          fontSize: '0.7rem',
+                          fontFamily: MONO_FONT_FAMILY,
+                          fontWeight: 500,
+                          borderRadius: 1,
+                          border: `1px solid ${theme.palette.divider}`,
+                          bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.04)',
+                          color: 'text.secondary',
+                        }}
+                      >
+                        {item.shortcut}
+                      </Box>
+                    )}
+                  </Box>
+                </Paper>
+              );
+            })
+          )}
+        </Box>
+        {filteredItems.length > 6 && (
+          <Box
+            sx={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 24,
+              pointerEvents: 'none',
+              background: isDark
+                ? 'linear-gradient(to bottom, rgba(16,19,25,0), rgba(16,19,25,0.92))'
+                : 'linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0.95))',
+            }}
+          />
         )}
       </Box>
 

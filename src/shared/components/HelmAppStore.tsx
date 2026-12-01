@@ -37,6 +37,7 @@ import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import LayersIcon from '@mui/icons-material/Layers';
 import { useHelmCatalog, installHelmRelease } from '../api/dashboard.api';
 import { HelmCatalogItem } from '../types/dashboard.types';
+import { MONO_FONT_FAMILY } from '../theme/theme';
 
 export interface HelmAppStoreProps {
   clusterId: string;
@@ -230,43 +231,49 @@ export function HelmAppStore({
               elevation={0}
               sx={{
                 p: 2.2,
-                borderRadius: 2.5,
+                borderRadius: 2,
                 border: `1px solid ${theme.palette.divider}`,
-                bgcolor: isDark ? 'rgba(30, 41, 59, 0.4)' : '#ffffff',
+                bgcolor: isDark ? '#111622' : '#ffffff',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                transition: 'transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+                transition: 'border-color 0.16s ease, box-shadow 0.16s ease',
                 '&:hover': {
-                  transform: 'translateY(-3px)',
-                  borderColor: alpha(theme.palette.primary.main, 0.5),
-                  boxShadow: `0 8px 24px ${alpha(theme.palette.primary.main, 0.12)}`,
+                  borderColor: alpha(theme.palette.primary.main, 0.45),
+                  boxShadow: isDark
+                    ? '0 8px 20px rgba(0, 0, 0, 0.35)'
+                    : `0 6px 18px ${alpha(theme.palette.primary.main, 0.08)}`,
                 },
               }}
             >
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2 }}>
                 {/* Header: Icon + Category Badge */}
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, minWidth: 0 }}>
                     <Box
                       sx={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: 2,
-                        bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
+                        width: 36,
+                        height: 36,
+                        borderRadius: 1.5,
+                        border: `1px solid ${theme.palette.divider}`,
+                        bgcolor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.03)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
+                        flexShrink: 0,
                       }}
                     >
                       {getCategoryIcon(chart.category)}
                     </Box>
-                    <Box>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 800, fontSize: '0.92rem' }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        variant="subtitle2"
+                        sx={{ fontWeight: 700, fontSize: '0.92rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      >
                         {chart.displayName}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Repo: {chart.repo}
+                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}>
+                        {chart.repo}
                       </Typography>
                     </Box>
                   </Box>
@@ -275,11 +282,13 @@ export function HelmAppStore({
                     size="small"
                     label={chart.category}
                     sx={{
-                      fontSize: '0.65rem',
-                      fontWeight: 700,
+                      fontSize: '0.7rem',
+                      fontFamily: MONO_FONT_FAMILY,
+                      fontWeight: 600,
                       height: 20,
                       borderRadius: 1,
-                      bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                      flexShrink: 0,
+                      bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)',
                     }}
                   />
                 </Box>
@@ -302,16 +311,18 @@ export function HelmAppStore({
                 </Typography>
 
                 {/* Version pills */}
-                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
                   <Chip
                     size="small"
+                    variant="outlined"
                     label={`Chart ${chart.version}`}
-                    sx={{ fontSize: '0.65rem', height: 18, fontFamily: 'monospace' }}
+                    sx={{ fontSize: '0.7rem', height: 20, fontFamily: MONO_FONT_FAMILY, borderRadius: 1 }}
                   />
                   <Chip
                     size="small"
+                    variant="outlined"
                     label={`App ${chart.appVersion}`}
-                    sx={{ fontSize: '0.65rem', height: 18, fontFamily: 'monospace' }}
+                    sx={{ fontSize: '0.7rem', height: 20, fontFamily: MONO_FONT_FAMILY, borderRadius: 1 }}
                   />
                 </Box>
               </Box>
@@ -320,18 +331,18 @@ export function HelmAppStore({
               <Box sx={{ mt: 2, pt: 1.5, borderTop: `1px solid ${theme.palette.divider}` }}>
                 <Button
                   size="small"
-                  variant="contained"
+                  variant="outlined"
                   fullWidth
                   startIcon={<CloudDownloadIcon />}
                   onClick={() => handleOpenDeploy(chart)}
                   sx={{
-                    borderRadius: 2,
+                    borderRadius: 1.5,
                     fontWeight: 700,
                     textTransform: 'none',
                     fontSize: '0.8rem',
                   }}
                 >
-                  1-Click Deploy
+                  Deploy Chart
                 </Button>
               </Box>
             </Paper>
@@ -348,8 +359,9 @@ export function HelmAppStore({
         slotProps={{
           paper: {
             sx: {
-              borderRadius: 3,
-              bgcolor: isDark ? '#0f172a' : '#ffffff',
+              borderRadius: 2.5,
+              bgcolor: isDark ? '#0f1420' : '#ffffff',
+              backgroundImage: 'none',
               boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
               border: `1px solid ${theme.palette.divider}`,
               overflow: 'hidden',
@@ -374,12 +386,12 @@ export function HelmAppStore({
                   <Typography variant="h6" sx={{ fontWeight: 800 }}>
                     Deploy {selectedChart.displayName}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Chart: {selectedChart.name} ({selectedChart.version}) · Repo: {selectedChart.repo}
+                  <Typography variant="caption" color="text.secondary" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}>
+                    {selectedChart.name}@{selectedChart.version} · {selectedChart.repo}
                   </Typography>
                 </Box>
               </Box>
-              <IconButton size="small" onClick={() => setDeployDialogOpen(false)} disabled={installing}>
+              <IconButton size="small" aria-label="Close deploy dialog" onClick={() => setDeployDialogOpen(false)} disabled={installing}>
                 <CloseIcon fontSize="small" />
               </IconButton>
             </DialogTitle>

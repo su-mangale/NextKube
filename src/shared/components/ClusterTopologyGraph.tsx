@@ -57,6 +57,7 @@ import {
 } from '../utils/topology-meta';
 import { TopologyInspectorPanel } from './TopologyInspectorPanel';
 import { MONO_FONT_FAMILY } from '../theme/theme';
+import { formatMiddleTruncate } from '../utils/formatters';
 
 export type { TopologyLayoutMode, TopologyLensMode };
 
@@ -354,10 +355,11 @@ export default function ClusterTopologyGraph({
         position: isFullscreen ? 'fixed' : 'relative',
         inset: isFullscreen ? 0 : 'auto',
         width: '100%',
-        height: isFullscreen ? '100vh' : 'calc(100vh - 145px)',
-        minHeight: 640,
+        height: isFullscreen ? '100vh' : 'calc(100vh - 175px)',
+        minHeight: 580,
         zIndex: isFullscreen ? 1400 : 1,
         bgcolor: isDark ? '#090d14' : '#f8fafc',
+        color: 'text.primary',
         borderRadius: isFullscreen ? 0 : 2,
         overflow: 'hidden',
         border: isFullscreen ? 'none' : `1px solid ${theme.palette.divider}`,
@@ -1205,7 +1207,7 @@ export default function ClusterTopologyGraph({
                           color: 'text.primary',
                         }}
                       >
-                        {node.name}
+                        {formatMiddleTruncate(node.name, 26)}
                       </Typography>
                     </Tooltip>
 

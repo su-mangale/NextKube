@@ -2,10 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
+  Paper,
   Box,
   Typography,
   IconButton,
@@ -19,17 +16,19 @@ import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
 import RemoveIcon from '@mui/icons-material/Remove';
 import CloudQueueIcon from '@mui/icons-material/CloudQueue';
-import DnsIcon from '@mui/icons-material/Dns';
 import ViewAgendaOutlinedIcon from '@mui/icons-material/ViewAgendaOutlined';
 import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined';
-import LanOutlinedIcon from '@mui/icons-material/LanOutlined';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import SpeedOutlinedIcon from '@mui/icons-material/SpeedOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import VerticalAlignBottomIcon from '@mui/icons-material/VerticalAlignBottom';
 import CodeIcon from '@mui/icons-material/Code';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
-import { DraggablePaper } from './DraggablePaper';
 import { copyTextToClipboard } from '../utils/clipboard';
+import { MONO_FONT_FAMILY } from '../theme/theme';
 
 import '@xterm/xterm/css/xterm.css';
 import type { Terminal } from '@xterm/xterm';
@@ -38,6 +37,7 @@ import type { FitAddon } from '@xterm/addon-fit';
 export interface KubectlTerminalDrawerProps {
   open: boolean;
   minimized?: boolean;
+  defaultDockMode?: 'docked' | 'floating';
   onMinimize?: () => void;
   onRestore?: () => void;
   onClose: () => void;
@@ -102,6 +102,7 @@ const darkTerminalTheme = {
 export function KubectlTerminalDrawer({
   open,
   minimized = false,
+  defaultDockMode = 'docked',
   onMinimize,
   onRestore: _onRestore,
   onClose,
@@ -114,6 +115,9 @@ export function KubectlTerminalDrawer({
   const isDark = muiTheme.palette.mode === 'dark';
 
   const [maximized, setMaximized] = useState<boolean>(false);
+  const [dockMode, setDockMode] = useState<'docked' | 'floating'>(defaultDockMode);
+  const [dockedHeight, setDockedHeight] = useState<number>(300);
+  const [isResizing, setIsResizing] = useState<boolean>(false);
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'provisioning' | 'connected' | 'closed' | 'error'>('connecting');
   const [podName, setPodName] = useState<string | null>(null);
 
@@ -325,7 +329,7 @@ export function KubectlTerminalDrawer({
     }
 
     return () => clearTimeout(timer);
-  }, [maximized, open]);
+  }, [maximized, open, dockMode, dockedHeight]);
 
   // Re-fit and focus terminal when restored from minimized
   useEffect(() => {
@@ -355,7 +359,33 @@ export function KubectlTerminalDrawer({
         clearTimeout(timer2);
       };
     }
-  }, [open, minimized, maximized]);
+  }, [open, minimized, maximized, dockMode]);
+
+  const handleStartResize = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dockMode !== 'docked' || maximized) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = dockedHeight;
+    setIsResizing(true);
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const nextHeight = Math.max(
+        180,
+        Math.min(Math.round(window.innerHeight * 0.72), startHeight + (startY - ev.clientY))
+      );
+      setDockedHeight(nextHeight);
+    };
+
+    const onMouseUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      setTimeout(() => fitAddonRef.current?.fit(), 30);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
 
   const sendQuickCommand = (cmd: string) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -406,179 +436,232 @@ export function KubectlTerminalDrawer({
     }
   };
 
+  if (!open) return null;
+
+  const isDockedActive = dockMode === 'docked' && !maximized;
+
   return (
-    <Dialog
-      open={open}
-      onClose={(e, reason) => {
-        if (reason === 'backdropClick') return;
-        if (onMinimize) onMinimize();
-        else onClose();
-      }}
-      PaperComponent={DraggablePaper}
-      maxWidth={maximized ? false : 'lg'}
-      fullWidth
-      fullScreen={maximized}
-      hideBackdrop={true}
-      disableEnforceFocus={true}
+    <Paper
+      elevation={0}
+      onClick={onFocus}
       sx={
-        minimized
+        isDockedActive
           ? {
-              pointerEvents: 'none !important',
-              visibility: 'hidden !important',
-              zIndex: -1,
+              flexShrink: 0,
+              width: '100%',
+              height: dockedHeight,
+              borderTop: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 0,
+              display: minimized ? 'none' : 'flex',
+              flexDirection: 'column',
+              bgcolor: isDark ? '#090d16' : '#ffffff',
+              backgroundImage: 'none',
+              position: 'relative',
+              zIndex: 15,
+              userSelect: isResizing ? 'none' : 'auto',
             }
           : {
-              zIndex: zIndex || 1315,
-              pointerEvents: 'none',
-              '& .MuiDialog-container': {
-                pointerEvents: 'none',
-              },
-              '& .MuiPaper-root': {
-                pointerEvents: 'auto',
-              },
+              position: 'fixed',
+              top: maximized ? 0 : '50%',
+              left: maximized ? 0 : '50%',
+              transform: maximized ? 'none' : 'translate(-50%, -50%)',
+              width: maximized ? '100vw' : 'min(1080px, 92vw)',
+              height: maximized ? '100vh' : '72vh',
+              zIndex: zIndex || 1320,
+              borderRadius: maximized ? 0 : 2.5,
+              border: maximized ? 'none' : '1px solid',
+              borderColor: 'divider',
+              boxShadow: isDark
+                ? '0 24px 64px rgba(0,0,0,0.75)'
+                : '0 20px 50px rgba(15,23,42,0.18)',
+              display: minimized ? 'none' : 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              bgcolor: isDark ? '#090d16' : '#ffffff',
+              backgroundImage: 'none',
             }
       }
-      slotProps={{
-        paper: {
-          onClick: onFocus,
-          sx: {
-            bgcolor: isDark ? '#0a0e17' : '#ffffff',
-            backgroundImage: 'none',
-            borderRadius: maximized ? 0 : 3,
-            border: maximized ? 'none' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
-            overflow: 'hidden',
-            boxShadow: isDark
-              ? '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
-              : '0 25px 50px -12px rgba(15, 23, 42, 0.16)',
-            display: 'flex',
-            flexDirection: 'column',
-          },
-        },
-      }}
     >
-      {/* Title Bar matching Create Resource Modal Layout */}
-      <DialogTitle
+      {/* Top Drag-Resize Handle in Docked Mode */}
+      {isDockedActive && (
+        <Box
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize terminal workbench"
+          onMouseDown={handleStartResize}
+          sx={{
+            height: 6,
+            width: '100%',
+            cursor: 'row-resize',
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            bgcolor: isResizing ? 'primary.main' : 'transparent',
+            '&:hover': {
+              bgcolor: isDark ? 'rgba(56,189,248,0.28)' : 'rgba(2,132,199,0.2)',
+            },
+          }}
+        >
+          <Box
+            sx={{
+              width: 36,
+              height: 2,
+              borderRadius: 1,
+              bgcolor: isResizing ? 'primary.contrastText' : 'divider',
+            }}
+          />
+        </Box>
+      )}
+
+      {/* Compact 40px Workbench Header Bar */}
+      <Box
         sx={{
+          minHeight: 40,
+          px: 1.75,
+          py: 0.5,
+          bgcolor: isDark ? '#0f1422' : '#f8fafc',
+          color: isDark ? '#f0f6fc' : '#0f172a',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          bgcolor: isDark ? '#0f1422' : '#f8fafc',
-          color: isDark ? '#f0f6fc' : '#0f172a',
-          px: 3,
-          py: 1.5,
-          borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0',
-          gap: 2,
-          flexWrap: 'wrap',
+          gap: 1.5,
+          flexShrink: 0,
         }}
       >
-        {/* Left: Icon, Title & Badges */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, minWidth: 0 }}>
+        {/* Left: Icon, Title, Cluster & Live Status */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 32,
-              height: 32,
-              borderRadius: 2,
-              bgcolor: isDark ? 'rgba(56,189,248,0.15)' : 'rgba(2,132,199,0.1)',
+              width: 24,
+              height: 24,
+              borderRadius: 1.25,
+              bgcolor: isDark ? 'rgba(56,189,248,0.14)' : 'rgba(2,132,199,0.1)',
               color: isDark ? '#38bdf8' : '#0284c7',
+              flexShrink: 0,
             }}
           >
-            <CodeIcon sx={{ fontSize: 18 }} />
+            <CodeIcon sx={{ fontSize: 15 }} />
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography
-              variant="h6"
+          <Typography
+            variant="subtitle2"
+            sx={{
+              fontWeight: 800,
+              fontSize: '0.82rem',
+              letterSpacing: '-0.015em',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            KubeConsole
+          </Typography>
+
+          <Chip
+            label={clusterId}
+            size="small"
+            sx={{
+              height: 20,
+              fontFamily: MONO_FONT_FAMILY,
+              fontWeight: 600,
+              fontSize: '0.7rem',
+              bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#e2e8f0',
+              color: isDark ? '#cbd5e1' : '#334155',
+              borderRadius: 1,
+            }}
+          />
+
+          <Chip
+            icon={<CloudQueueIcon sx={{ fontSize: '13px !important', color: 'inherit !important' }} />}
+            label={podName ? podName : 'shell pod'}
+            size="small"
+            sx={{
+              height: 20,
+              fontFamily: MONO_FONT_FAMILY,
+              fontWeight: 600,
+              fontSize: '0.7rem',
+              bgcolor: isDark ? 'rgba(56, 189, 248, 0.12)' : 'rgba(2, 132, 199, 0.08)',
+              color: isDark ? '#38bdf8' : '#0284c7',
+              border: '1px solid',
+              borderColor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.2)',
+              borderRadius: 1,
+              display: { xs: 'none', sm: 'inline-flex' },
+            }}
+          />
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, ml: 0.25 }}>
+            <Box
               sx={{
-                fontWeight: 800,
-                color: isDark ? '#f8fafc' : '#0f172a',
-                fontSize: '0.98rem',
-                letterSpacing: '-0.02em',
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                bgcolor:
+                  connectionStatus === 'connected'
+                    ? '#22c55e'
+                    : connectionStatus === 'provisioning'
+                      ? '#eab308'
+                      : '#ef4444',
+                animation: connectionStatus === 'provisioning' ? 'pulse 1.5s infinite' : 'none',
+                '@keyframes pulse': {
+                  '0%': { opacity: 0.4 },
+                  '50%': { opacity: 1 },
+                  '100%': { opacity: 0.4 },
+                },
+              }}
+            />
+            <Typography
+              variant="caption"
+              sx={{
+                color: isDark ? '#94a3b8' : '#64748b',
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
               }}
             >
-              KubeConsole
+              {connectionStatus === 'connected'
+                ? 'Ready'
+                : connectionStatus === 'provisioning'
+                  ? 'Starting...'
+                  : connectionStatus === 'connecting'
+                    ? 'Connecting...'
+                    : 'Disconnected'}
             </Typography>
-
-            <Chip
-              label={clusterId}
-              size="small"
-              sx={{
-                height: 22,
-                fontWeight: 700,
-                fontSize: '0.72rem',
-                bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#e2e8f0',
-                color: isDark ? '#cbd5e1' : '#334155',
-                borderRadius: 1.5,
-              }}
-            />
-
-            <Chip
-              icon={<CloudQueueIcon sx={{ fontSize: '13px !important', color: 'inherit !important' }} />}
-              label={podName ? `pod: ${podName}` : 'persistent pod'}
-              size="small"
-              sx={{
-                height: 22,
-                fontWeight: 650,
-                fontSize: '0.7rem',
-                bgcolor: isDark ? 'rgba(56, 189, 248, 0.12)' : 'rgba(2, 132, 199, 0.08)',
-                color: isDark ? '#38bdf8' : '#0284c7',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.2)',
-                borderRadius: 1.5,
-                display: { xs: 'none', sm: 'inline-flex' },
-              }}
-            />
-
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, ml: 0.5 }}>
-              <Box
-                sx={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  bgcolor:
-                    connectionStatus === 'connected'
-                      ? '#22c55e'
-                      : connectionStatus === 'provisioning'
-                        ? '#eab308'
-                        : '#ef4444',
-                  animation: connectionStatus === 'provisioning' ? 'pulse 1.5s infinite' : 'none',
-                  '@keyframes pulse': {
-                    '0%': { opacity: 0.4 },
-                    '50%': { opacity: 1 },
-                    '100%': { opacity: 0.4 },
-                  },
-                }}
-              />
-              <Typography
-                variant="caption"
-                sx={{
-                  color: isDark ? '#94a3b8' : '#64748b',
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                }}
-              >
-                {connectionStatus === 'connected'
-                  ? 'Ready'
-                  : connectionStatus === 'provisioning'
-                    ? 'Starting Pod...'
-                    : connectionStatus === 'connecting'
-                      ? 'Connecting...'
-                      : 'Disconnected'}
-              </Typography>
-            </Box>
           </Box>
         </Box>
 
-        {/* Center: Command Snippets */}
-        <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 0.6 }}>
+        {/* Center: SRE Quick kubectl Snippets */}
+        <Box sx={{ display: { xs: 'none', lg: 'flex' }, alignItems: 'center', gap: 0.6 }}>
           {[
-            { label: 'Pods', cmd: 'k get pods -A', icon: <ViewAgendaOutlinedIcon sx={{ fontSize: 13 }} /> },
-            { label: 'Nodes', cmd: 'k get nodes -o wide', icon: <DnsIcon sx={{ fontSize: 13 }} /> },
-            { label: 'Deployments', cmd: 'k get deploy -A', icon: <LayersOutlinedIcon sx={{ fontSize: 13 }} /> },
-            { label: 'Services', cmd: 'k get svc,ing -A', icon: <LanOutlinedIcon sx={{ fontSize: 13 }} /> },
-            { label: 'Events', cmd: 'k get events -A --sort-by=.metadata.creationTimestamp | tail -n 15', icon: <EventNoteOutlinedIcon sx={{ fontSize: 13 }} /> },
+            {
+              label: 'Failing Pods',
+              cmd: 'kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded',
+              icon: <ReportProblemOutlinedIcon sx={{ fontSize: 13 }} />,
+            },
+            {
+              label: 'Top Nodes',
+              cmd: 'kubectl top nodes 2>/dev/null || kubectl get nodes -o wide',
+              icon: <SpeedOutlinedIcon sx={{ fontSize: 13 }} />,
+            },
+            {
+              label: 'Warnings',
+              cmd: 'kubectl get events -A --field-selector=type=Warning --sort-by=.lastTimestamp | tail -n 15',
+              icon: <EventNoteOutlinedIcon sx={{ fontSize: 13 }} />,
+            },
+            {
+              label: 'Pods',
+              cmd: 'kubectl get pods -A',
+              icon: <ViewAgendaOutlinedIcon sx={{ fontSize: 13 }} />,
+            },
+            {
+              label: 'Deployments',
+              cmd: 'kubectl get deploy -A',
+              icon: <LayersOutlinedIcon sx={{ fontSize: 13 }} />,
+            },
           ].map((item) => (
             <Button
               key={item.label}
@@ -587,11 +670,12 @@ export function KubectlTerminalDrawer({
               startIcon={item.icon}
               sx={{
                 height: 24,
-                px: 1.1,
+                px: 1,
                 fontSize: '0.7rem',
                 fontWeight: 600,
                 textTransform: 'none',
-                borderRadius: 1.5,
+                borderRadius: 1,
+                whiteSpace: 'nowrap',
                 color: isDark ? '#cbd5e1' : '#475569',
                 bgcolor: isDark ? 'rgba(255,255,255,0.04)' : '#ffffff',
                 border: '1px solid',
@@ -608,21 +692,22 @@ export function KubectlTerminalDrawer({
           ))}
         </Box>
 
-        {/* Right: Window Controls */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
+        {/* Right: Workbench Controls */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, flexShrink: 0 }}>
           <Tooltip title={outputCopied ? 'Copied Output to Clipboard!' : 'Copy All Output'}>
             <Button
               size="small"
               onClick={handleCopyAllOutput}
-              startIcon={outputCopied ? <CheckIcon sx={{ fontSize: 16 }} /> : <ContentCopyIcon sx={{ fontSize: 16 }} />}
+              startIcon={outputCopied ? <CheckIcon sx={{ fontSize: 14 }} /> : <ContentCopyIcon sx={{ fontSize: 14 }} />}
               sx={{
+                height: 24,
                 color: outputCopied ? '#22c55e' : (isDark ? '#cbd5e1' : '#475569'),
-                border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #cbd5e1',
-                borderRadius: 1.5,
-                px: 1.2,
-                py: 0.3,
-                fontSize: '0.75rem',
-                fontWeight: 650,
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+                borderRadius: 1,
+                px: 1,
+                fontSize: '0.7rem',
+                fontWeight: 600,
                 textTransform: 'none',
                 bgcolor: outputCopied ? (isDark ? 'rgba(34,197,94,0.12)' : '#f0fdf4') : 'transparent',
                 '&:hover': {
@@ -630,7 +715,7 @@ export function KubectlTerminalDrawer({
                 },
               }}
             >
-              {outputCopied ? 'Copied' : 'Copy Output'}
+              {outputCopied ? 'Copied' : 'Copy'}
             </Button>
           </Tooltip>
 
@@ -638,15 +723,16 @@ export function KubectlTerminalDrawer({
             <Button
               size="small"
               onClick={clearTerminal}
-              startIcon={<DeleteSweepIcon sx={{ fontSize: 16 }} />}
+              startIcon={<DeleteSweepIcon sx={{ fontSize: 14 }} />}
               sx={{
+                height: 24,
                 color: isDark ? '#cbd5e1' : '#475569',
-                border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #cbd5e1',
-                borderRadius: 1.5,
-                px: 1.2,
-                py: 0.3,
-                fontSize: '0.75rem',
-                fontWeight: 650,
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+                borderRadius: 1,
+                px: 1,
+                fontSize: '0.7rem',
+                fontWeight: 600,
                 textTransform: 'none',
                 '&:hover': {
                   bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
@@ -657,10 +743,54 @@ export function KubectlTerminalDrawer({
             </Button>
           </Tooltip>
 
-          {/* Minimize Window Button */}
-          <Tooltip title="Minimize Window (Keeps session running in background · Esc / Ctrl+\)">
+          <Tooltip title={dockMode === 'docked' ? 'Pop out terminal' : 'Dock terminal to bottom'}>
             <IconButton
               size="small"
+              aria-label={dockMode === 'docked' ? 'Pop out terminal' : 'Dock terminal to bottom'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMaximized(false);
+                setDockMode((prev) => (prev === 'docked' ? 'floating' : 'docked'));
+              }}
+              sx={{
+                color: isDark ? '#cbd5e1' : '#475569',
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+                borderRadius: 1,
+                p: 0.45,
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
+                },
+              }}
+            >
+              {dockMode === 'docked' ? <OpenInNewIcon sx={{ fontSize: 15 }} /> : <VerticalAlignBottomIcon sx={{ fontSize: 15 }} />}
+            </IconButton>
+          </Tooltip>
+
+          <Tooltip title={maximized ? 'Restore Window' : 'Maximize Terminal'}>
+            <IconButton
+              size="small"
+              aria-label={maximized ? 'Restore terminal size' : 'Maximize terminal'}
+              onClick={() => setMaximized((prev) => !prev)}
+              sx={{
+                color: isDark ? '#cbd5e1' : '#475569',
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+                borderRadius: 1,
+                p: 0.45,
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
+                },
+              }}
+            >
+              {maximized ? <FullscreenExitIcon sx={{ fontSize: 15 }} /> : <FullscreenIcon sx={{ fontSize: 15 }} />}
+            </IconButton>
+          </Tooltip>
+
+          <Tooltip title="Minimize Workbench (Ctrl+\)">
+            <IconButton
+              size="small"
+              aria-label="Minimize terminal"
               onClick={(e) => {
                 e.stopPropagation();
                 if (onMinimize) onMinimize();
@@ -668,99 +798,55 @@ export function KubectlTerminalDrawer({
               }}
               sx={{
                 color: isDark ? '#cbd5e1' : '#475569',
-                border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #cbd5e1',
-                borderRadius: 1.5,
-                p: 0.6,
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+                borderRadius: 1,
+                p: 0.45,
                 '&:hover': {
                   bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
                 },
               }}
             >
-              <RemoveIcon fontSize="small" />
+              <RemoveIcon sx={{ fontSize: 15 }} />
             </IconButton>
           </Tooltip>
 
-          {/* Maximize / Restore Window Button */}
-          <Tooltip title={maximized ? 'Restore Window' : 'Maximize Window'}>
+          <Tooltip title="Close Session (Terminates connection)">
             <IconButton
               size="small"
-              onClick={() => setMaximized(!maximized)}
-              sx={{
-                color: isDark ? '#cbd5e1' : '#475569',
-                border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #cbd5e1',
-                borderRadius: 1.5,
-                p: 0.6,
-                '&:hover': {
-                  bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
-                },
-              }}
-            >
-              {maximized ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
-
-          {/* Close Session Button */}
-          <Tooltip title="Close Session (Terminates connection)">
-            <Button
-              size="small"
-              variant="outlined"
-              color="error"
+              aria-label="Close terminal session"
               onClick={(e) => {
                 e.stopPropagation();
                 onClose();
               }}
-              startIcon={<CloseIcon sx={{ fontSize: 14 }} />}
               sx={{
-                height: 26,
-                px: 1,
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                textTransform: 'none',
-                borderRadius: 1.5,
-                borderColor: isDark ? 'rgba(239, 68, 68, 0.4)' : '#fca5a5',
                 color: isDark ? '#f87171' : '#dc2626',
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : '#fca5a5',
+                borderRadius: 1,
+                p: 0.45,
                 '&:hover': {
-                  bgcolor: 'rgba(239, 68, 68, 0.1)',
+                  bgcolor: 'rgba(239, 68, 68, 0.12)',
                   borderColor: '#ef4444',
                 },
               }}
             >
-              Close Session
-            </Button>
+              <CloseIcon sx={{ fontSize: 15 }} />
+            </IconButton>
           </Tooltip>
         </Box>
-      </DialogTitle>
-
-      {/* Subtitle Info Strip */}
-      <Box
-        sx={{
-          px: 3,
-          py: 0.9,
-          bgcolor: isDark ? '#0c101c' : '#f1f5f9',
-          borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <Typography variant="caption" sx={{ color: isDark ? '#8b949e' : '#64748b', fontSize: '0.75rem' }}>
-          Isolated in-cluster container environment • Full kubectl CLI access • Tab autocompletion pre-loaded
-        </Typography>
-        <Typography variant="caption" sx={{ color: isDark ? '#64748b' : '#94a3b8', fontSize: '0.72rem' }}>
-          Shortcut: Ctrl+\ to toggle
-        </Typography>
       </Box>
 
-      {/* Terminal Canvas */}
-      <DialogContent sx={{ p: 0, bgcolor: isDark ? '#090d16' : '#ffffff', overflow: 'hidden', flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
+      {/* Persistent Xterm Canvas */}
+      <Box sx={{ p: 0, bgcolor: isDark ? '#090d16' : '#ffffff', overflow: 'hidden', flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
         <Box
           ref={terminalRef}
           sx={{
             flexGrow: 1,
-            minHeight: 320,
-            height: maximized ? 'calc(100vh - 180px)' : '100%',
-            px: 2,
-            py: 1.5,
+            minHeight: 140,
+            height: '100%',
+            px: 1.75,
+            py: 1,
             bgcolor: isDark ? '#090d16' : '#ffffff',
             overflow: 'hidden',
             '& .xterm': {
@@ -774,57 +860,8 @@ export function KubectlTerminalDrawer({
             },
           }}
         />
-      </DialogContent>
-
-      {/* Action / Telemetry Footer matching DialogActions */}
-      <DialogActions
-        sx={{
-          px: 3,
-          py: 1.5,
-          bgcolor: isDark ? '#0f1422' : '#f8fafc',
-          borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontSize: '0.72rem', color: isDark ? '#64748b' : '#94a3b8' }}>
-          <Typography variant="caption" sx={{ fontSize: 'inherit', fontWeight: 650 }}>
-            pod: {podName || 'initializing'}
-          </Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>•</Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>
-            100% in-cluster container
-          </Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>•</Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>
-            ns: default
-          </Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>•</Typography>
-          <Typography variant="caption" sx={{ fontSize: 'inherit' }}>
-            limits: 512Mi / 1000m
-          </Typography>
-        </Box>
-
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
-          <Button
-            onClick={onClose}
-            size="small"
-            sx={{
-              fontWeight: 700,
-              color: isDark ? '#94a3b8' : '#64748b',
-              textTransform: 'none',
-              px: 2,
-              '&:hover': {
-                color: '#ef4444',
-                bgcolor: 'rgba(239, 68, 68, 0.08)',
-              },
-            }}
-          >
-            Close Session
-          </Button>
-        </Box>
-      </DialogActions>
-    </Dialog>
+      </Box>
+    </Paper>
   );
 }
 

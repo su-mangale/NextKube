@@ -107,6 +107,10 @@ function formatLogTimestamp(timestampStr: string, mode: 'local' | 'utc'): string
 }
 
 function detectSeverity(text: string): LogSeverity {
+  const trimmed = text.trimStart();
+  if (/^[EF]\d{4}\s/.test(trimmed)) return 'error';
+  if (/^W\d{4}\s/.test(trimmed)) return 'warn';
+  if (/^I\d{4}\s/.test(trimmed)) return 'info';
   const upper = text.toUpperCase();
   if (/\b(ERROR|FATAL|PANIC|CRITICAL|EXCEPTION|TRACEBACK)\b/.test(upper)) return 'error';
   if (/\b(WARN|WARNING)\b/.test(upper)) return 'warn';
@@ -468,13 +472,13 @@ export function LogsViewerDialog({
             color: '#e2e8f0',
             backgroundImage: 'none',
             borderRadius: maximized ? 0 : 2.5,
-            border: maximized ? 'none' : '1px solid rgba(148, 163, 184, 0.18)',
+            border: maximized ? 'none' : '1px solid rgba(148, 163, 184, 0.28)',
             overflow: 'hidden',
             height: maximized ? '100vh' : '78vh',
             maxHeight: maximized ? '100vh' : '780px',
             display: 'flex',
             flexDirection: 'column',
-            boxShadow: '0 28px 60px -12px rgba(2, 6, 23, 0.72)',
+            boxShadow: '0 32px 72px -12px rgba(2, 6, 23, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.06)',
           },
         },
       }}
@@ -525,7 +529,7 @@ export function LogsViewerDialog({
               fontSize: '0.73rem',
               fontWeight: 600,
               height: 22,
-              maxWidth: 260,
+              maxWidth: 420,
               borderRadius: 1,
             }}
           />
@@ -1065,8 +1069,8 @@ export function LogsViewerDialog({
                       </Box>
                     )}
 
-                    {/* Severity chip */}
-                    {badge.label ? (
+                    {/* Severity chip (only rendered when line carries a severity level) */}
+                    {badge.label && (
                       <Box
                         component="span"
                         sx={{
@@ -1085,8 +1089,6 @@ export function LogsViewerDialog({
                       >
                         {badge.label}
                       </Box>
-                    ) : (
-                      <Box component="span" sx={{ width: 32, flexShrink: 0 }} />
                     )}
 
                     {/* Structured logger name */}

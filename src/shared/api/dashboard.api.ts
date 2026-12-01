@@ -573,19 +573,19 @@ export const useIngresses = (clusterId: string, namespace?: string) => {
   });
 };
 
-export const useConfigMaps = (clusterId: string, namespace?: string) => {
+export const useConfigMaps = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sConfigMap[]>({
     queryKey: ['configmaps', clusterId, namespace],
     queryFn: () => fetchConfigMaps(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
-export const useSecrets = (clusterId: string, namespace?: string) => {
+export const useSecrets = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sSecret[]>({
     queryKey: ['secrets', clusterId, namespace],
     queryFn: () => fetchSecrets(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -597,11 +597,11 @@ export const useMachineDeployments = (clusterId: string, namespace?: string) => 
   });
 };
 
-export const useHelmReleases = (clusterId: string, namespace?: string) => {
+export const useHelmReleases = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sHelmRelease[]>({
     queryKey: ['helmreleases', clusterId, namespace],
     queryFn: () => fetchHelmReleases(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -999,11 +999,11 @@ export const fetchReplicaSets = async (clusterId: string, namespace?: string): P
   return res.json();
 };
 
-export const useReplicaSets = (clusterId: string, namespace?: string) => {
+export const useReplicaSets = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sReplicaSet[]>({
     queryKey: ['replicasets', clusterId, namespace],
     queryFn: () => fetchReplicaSets(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1015,11 +1015,11 @@ export const fetchCronJobs = async (clusterId: string, namespace?: string): Prom
   return res.json();
 };
 
-export const useCronJobs = (clusterId: string, namespace?: string) => {
+export const useCronJobs = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sCronJob[]>({
     queryKey: ['cronjobs', clusterId, namespace],
     queryFn: () => fetchCronJobs(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1031,11 +1031,11 @@ export const fetchJobs = async (clusterId: string, namespace?: string): Promise<
   return res.json();
 };
 
-export const useJobs = (clusterId: string, namespace?: string) => {
+export const useJobs = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sJob[]>({
     queryKey: ['jobs', clusterId, namespace],
     queryFn: () => fetchJobs(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1047,11 +1047,11 @@ export const fetchNetworkPolicies = async (clusterId: string, namespace?: string
   return res.json();
 };
 
-export const useNetworkPolicies = (clusterId: string, namespace?: string) => {
+export const useNetworkPolicies = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sNetworkPolicy[]>({
     queryKey: ['networkpolicies', clusterId, namespace],
     queryFn: () => fetchNetworkPolicies(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1078,11 +1078,11 @@ export const fetchPVs = async (clusterId: string): Promise<K8sPV[]> => {
   return res.json();
 };
 
-export const usePVs = (clusterId: string) => {
+export const usePVs = (clusterId: string, enabled: boolean = true) => {
   return useQuery<K8sPV[]>({
     queryKey: ['pvs', clusterId],
     queryFn: () => fetchPVs(clusterId),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1093,11 +1093,11 @@ export const fetchStorageClasses = async (clusterId: string): Promise<K8sStorage
   return res.json();
 };
 
-export const useStorageClasses = (clusterId: string) => {
+export const useStorageClasses = (clusterId: string, enabled: boolean = true) => {
   return useQuery<K8sStorageClass[]>({
     queryKey: ['storageclasses', clusterId],
     queryFn: () => fetchStorageClasses(clusterId),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1109,11 +1109,11 @@ export const fetchServiceAccounts = async (clusterId: string, namespace?: string
   return res.json();
 };
 
-export const useServiceAccounts = (clusterId: string, namespace?: string) => {
+export const useServiceAccounts = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sServiceAccount[]>({
     queryKey: ['serviceaccounts', clusterId, namespace],
     queryFn: () => fetchServiceAccounts(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1125,11 +1125,11 @@ export const fetchRoles = async (clusterId: string, namespace?: string): Promise
   return res.json();
 };
 
-export const useRoles = (clusterId: string, namespace?: string) => {
+export const useRoles = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sRole[]>({
     queryKey: ['roles', clusterId, namespace],
     queryFn: () => fetchRoles(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1141,11 +1141,11 @@ export const fetchRoleBindings = async (clusterId: string, namespace?: string): 
   return res.json();
 };
 
-export const useRoleBindings = (clusterId: string, namespace?: string) => {
+export const useRoleBindings = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sRoleBinding[]>({
     queryKey: ['rolebindings', clusterId, namespace],
     queryFn: () => fetchRoleBindings(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1156,11 +1156,11 @@ export const fetchCRDs = async (clusterId: string): Promise<K8sCRD[]> => {
   return res.json();
 };
 
-export const useCRDs = (clusterId: string) => {
+export const useCRDs = (clusterId: string, enabled: boolean = true) => {
   return useQuery<K8sCRD[]>({
     queryKey: ['crds', clusterId],
     queryFn: () => fetchCRDs(clusterId),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1172,11 +1172,11 @@ export const fetchHPAs = async (clusterId: string, namespace?: string): Promise<
   return res.json();
 };
 
-export const useHPAs = (clusterId: string, namespace?: string) => {
+export const useHPAs = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sHPA[]>({
     queryKey: ['hpas', clusterId, namespace],
     queryFn: () => fetchHPAs(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1188,11 +1188,11 @@ export const fetchGateways = async (clusterId: string, namespace?: string): Prom
   return res.json();
 };
 
-export const useGateways = (clusterId: string, namespace?: string) => {
+export const useGateways = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sGateway[]>({
     queryKey: ['gateways', clusterId, namespace],
     queryFn: () => fetchGateways(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1204,11 +1204,11 @@ export const fetchHTTPRoutes = async (clusterId: string, namespace?: string): Pr
   return res.json();
 };
 
-export const useHTTPRoutes = (clusterId: string, namespace?: string) => {
+export const useHTTPRoutes = (clusterId: string, namespace?: string, enabled: boolean = true) => {
   return useQuery<K8sHTTPRoute[]>({
     queryKey: ['httproutes', clusterId, namespace],
     queryFn: () => fetchHTTPRoutes(clusterId, namespace),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
   });
 };
 
@@ -1652,11 +1652,11 @@ export const fetchAuditLogs = async (clusterId: string): Promise<AuditLogEntry[]
   return res.json();
 };
 
-export const useAuditLogs = (clusterId: string) => {
+export const useAuditLogs = (clusterId: string, enabled: boolean = true) => {
   return useQuery<AuditLogEntry[]>({
     queryKey: ['auditLogs', clusterId],
     queryFn: () => fetchAuditLogs(clusterId),
-    enabled: !!clusterId,
+    enabled: enabled && !!clusterId,
     refetchInterval: 10000,
   });
 };

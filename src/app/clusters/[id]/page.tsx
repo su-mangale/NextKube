@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Box,
@@ -11,7 +11,6 @@ import {
   Select,
   MenuItem,
   FormControl,
-  InputLabel,
   TextField,
   Table,
   TableHead,
@@ -83,7 +82,10 @@ import {
   useDashboardData,
   TerminalWindow,
   KubectlTerminalDrawer,
-  ActionDock,
+  WorkspaceStatusBar,
+  ResourceInspectorDrawer,
+  formatImageShort,
+  formatMiddleTruncate,
   SettingsDialog,
   useNamespaces,
   useDeployments,
@@ -440,14 +442,18 @@ spec:
 
   // Pagination states
   const [page, setPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(10);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(25);
+
+  // Split-Pane Resource Inspector & table search focus ref
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [inspectedResource, setInspectedResource] = useState<{ data: any; kind: string } | null>(null);
 
   // Sorting state (default: age descending for pods, name ascending for other resources)
   const [sortField, setSortField] = useState<string>('age');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
   // Status Filter pills state
-  const [podStatusFilter, setPodStatusFilter] = useState<'all' | 'running' | 'pending' | 'issues'>('all');
+  const [podStatusFilter, setPodStatusFilter] = useState<'all' | 'running' | 'pending' | 'completed' | 'issues'>('all');
   const [deploymentStatusFilter, setDeploymentStatusFilter] = useState<'all' | 'healthy' | 'degraded'>('all');
   const [nodeStatusFilter, setNodeStatusFilter] = useState<'all' | 'ready' | 'notready'>('all');
 
@@ -490,6 +496,7 @@ spec:
   useEffect(() => {
     setSelectedResources([]);
     setSecretDecoded(false);
+    setInspectedResource(null);
     setPage(0);
     if (activeTab === 1) {
       setSortField('age');
@@ -499,6 +506,27 @@ spec:
       setSortOrder('asc');
     }
   }, [activeTab, selectedNamespace, searchQuery]);
+
+  // Keyboard `/` focuses table search & `Escape` dismisses docked inspector
+  useEffect(() => {
+    const handleTableKeys = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (e.key === '/' && !inInput && activeTab !== 0 && activeTab !== 26 && activeTab < 27) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape' && inspectedResource) {
+        setInspectedResource(null);
+      }
+    };
+    window.addEventListener('keydown', handleTableKeys);
+    return () => window.removeEventListener('keydown', handleTableKeys);
+  }, [activeTab, inspectedResource]);
 
   // Feedback notifications
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -532,34 +560,34 @@ spec:
   const { data: services = [], refetch: refetchServices } = useServices(effectiveClusterId, selectedNamespace);
   const { data: pods = [], isLoading: podsLoading, refetch: refetchPods } = usePods(effectiveClusterId, selectedNamespace);
   const { data: ingresses = [], refetch: refetchIngresses } = useIngresses(effectiveClusterId, selectedNamespace);
-  const { data: configMaps = [], refetch: refetchConfigMaps } = useConfigMaps(effectiveClusterId, selectedNamespace);
-  const { data: secrets = [], refetch: refetchSecrets } = useSecrets(effectiveClusterId, selectedNamespace);
+  const { data: configMaps = [], refetch: refetchConfigMaps } = useConfigMaps(effectiveClusterId, selectedNamespace, activeTab === 11);
+  const { data: secrets = [], refetch: refetchSecrets } = useSecrets(effectiveClusterId, selectedNamespace, activeTab === 12);
   const { data: nodes = [], isLoading: nodesLoading, refetch: refetchNodes } = useNodes(effectiveClusterId);
   const { data: events = [], refetch: refetchEvents } = useEvents(effectiveClusterId, selectedNamespace);
 
   const { data: daemonSets = [], refetch: refetchDaemonSets } = useDaemonSets(effectiveClusterId, selectedNamespace);
   const { data: statefulSets = [], refetch: refetchStatefulSets } = useStatefulSets(effectiveClusterId, selectedNamespace);
-  const { data: replicaSets = [], refetch: refetchReplicaSets } = useReplicaSets(effectiveClusterId, selectedNamespace);
-  const { data: cronJobs = [], refetch: refetchCronJobs } = useCronJobs(effectiveClusterId, selectedNamespace);
-  const { data: jobs = [], refetch: refetchJobs } = useJobs(effectiveClusterId, selectedNamespace);
-  const { data: networkPolicies = [], refetch: refetchNetworkPolicies } = useNetworkPolicies(effectiveClusterId, selectedNamespace);
+  const { data: replicaSets = [], refetch: refetchReplicaSets } = useReplicaSets(effectiveClusterId, selectedNamespace, activeTab === 5);
+  const { data: cronJobs = [], refetch: refetchCronJobs } = useCronJobs(effectiveClusterId, selectedNamespace, activeTab === 7);
+  const { data: jobs = [], refetch: refetchJobs } = useJobs(effectiveClusterId, selectedNamespace, activeTab === 6);
+  const { data: networkPolicies = [], refetch: refetchNetworkPolicies } = useNetworkPolicies(effectiveClusterId, selectedNamespace, activeTab === 10);
   const { data: pvcs = [], refetch: refetchPVCs } = usePVCs(effectiveClusterId, selectedNamespace);
-  const { data: pvs = [], refetch: refetchPVs } = usePVs(effectiveClusterId);
-  const { data: storageClasses = [], refetch: refetchStorageClasses } = useStorageClasses(effectiveClusterId);
-  const { data: serviceAccounts = [], refetch: refetchServiceAccounts } = useServiceAccounts(effectiveClusterId, selectedNamespace);
-  const { data: roles = [], refetch: refetchRoles } = useRoles(effectiveClusterId, selectedNamespace);
-  const { data: roleBindings = [], refetch: refetchRoleBindings } = useRoleBindings(effectiveClusterId, selectedNamespace);
-  const { data: crds = [], refetch: refetchCRDs } = useCRDs(effectiveClusterId);
-  const { data: hpas = [], isLoading: _hpasLoading, refetch: refetchHPAs } = useHPAs(effectiveClusterId, selectedNamespace);
-  const { data: gateways = [], isLoading: _gatewaysLoading, refetch: refetchGateways } = useGateways(effectiveClusterId, selectedNamespace);
-  const { data: httpRoutes = [], isLoading: _routesLoading, refetch: refetchHTTPRoutes } = useHTTPRoutes(effectiveClusterId, selectedNamespace);
+  const { data: pvs = [], refetch: refetchPVs } = usePVs(effectiveClusterId, activeTab === 22);
+  const { data: storageClasses = [], refetch: refetchStorageClasses } = useStorageClasses(effectiveClusterId, activeTab === 14);
+  const { data: serviceAccounts = [], refetch: refetchServiceAccounts } = useServiceAccounts(effectiveClusterId, selectedNamespace, activeTab === 16);
+  const { data: roles = [], refetch: refetchRoles } = useRoles(effectiveClusterId, selectedNamespace, activeTab === 17);
+  const { data: roleBindings = [], refetch: refetchRoleBindings } = useRoleBindings(effectiveClusterId, selectedNamespace, activeTab === 18);
+  const { data: crds = [], refetch: refetchCRDs } = useCRDs(effectiveClusterId, activeTab === 19);
+  const { data: hpas = [], isLoading: _hpasLoading, refetch: refetchHPAs } = useHPAs(effectiveClusterId, selectedNamespace, activeTab === 21);
+  const { data: gateways = [], isLoading: _gatewaysLoading, refetch: refetchGateways } = useGateways(effectiveClusterId, selectedNamespace, activeTab === 23);
+  const { data: httpRoutes = [], isLoading: _routesLoading, refetch: refetchHTTPRoutes } = useHTTPRoutes(effectiveClusterId, selectedNamespace, activeTab === 23);
   const { data: healthData, refetch: refetchHealth } = useClusterHealth(effectiveClusterId);
-  const { data: auditLogs = [], refetch: refetchAuditLogs } = useAuditLogs(effectiveClusterId);
-  const { data: helmReleases = [], refetch: refetchHelmReleases } = useHelmReleases(effectiveClusterId, selectedNamespace);
+  const { data: auditLogs = [], refetch: refetchAuditLogs } = useAuditLogs(effectiveClusterId, activeTab === 24);
+  const { data: helmReleases = [], refetch: refetchHelmReleases } = useHelmReleases(effectiveClusterId, selectedNamespace, activeTab === 25);
   const { data: activePortForwards = [] } = usePortForwards(effectiveClusterId);
 
   const queryClient = useQueryClient();
-  const [_liveWatchConnected, setLiveWatchConnected] = useState<boolean>(false);
+  const [liveWatchConnected, setLiveWatchConnected] = useState<boolean>(false);
   const [healthBannerDismissed, setHealthBannerDismissed] = useState<boolean>(false);
   const [auditActionFilter, setAuditActionFilter] = useState<string>('all');
 
@@ -1901,9 +1929,17 @@ spec:
 
       if (!matchesSearch) return false;
 
-      if (podStatusFilter === 'running') return p.status === 'Running' || p.status === 'Completed';
+      if (podStatusFilter === 'running') return p.status === 'Running';
       if (podStatusFilter === 'pending') return p.status === 'Pending';
-      if (podStatusFilter === 'issues') return p.status !== 'Running' && p.status !== 'Completed' && p.status !== 'Pending';
+      if (podStatusFilter === 'completed') return p.status === 'Succeeded' || p.status === 'Completed';
+      if (podStatusFilter === 'issues') {
+        return (
+          p.status !== 'Running' &&
+          p.status !== 'Pending' &&
+          p.status !== 'Succeeded' &&
+          p.status !== 'Completed'
+        );
+      }
       return true;
     });
 
@@ -2704,12 +2740,21 @@ spec:
 
           {/* Namespace Dropdown Selector */}
           <FormControl size="small" sx={{ minWidth: 168 }}>
-            <InputLabel id="namespace-select-label">Namespace</InputLabel>
             <Select
-              labelId="namespace-select-label"
+              aria-label="Filter by namespace"
               value={selectedNamespace}
-              label="Namespace"
+              displayEmpty
               onChange={(e) => handleNamespaceChange(e.target.value)}
+              renderValue={(val) => (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                  <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}>
+                    ns:
+                  </Box>
+                  <Box component="span" sx={{ fontWeight: 600 }}>
+                    {val === 'all' ? 'All Namespaces' : val}
+                  </Box>
+                </Box>
+              )}
               sx={{
                 height: 32,
                 fontSize: '0.8rem',
@@ -2809,7 +2854,8 @@ spec:
       {/* Main Native Edge-to-Edge Console Container */}
       <Box
         sx={{
-          flexGrow: 1,
+          flex: 1,
+          minHeight: 0,
           display: 'flex',
           overflow: 'hidden',
           width: '100%',
@@ -2958,6 +3004,7 @@ spec:
                 <TextField
                   placeholder="Filter by name..."
                   size="small"
+                  inputRef={searchInputRef}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   sx={{
@@ -2972,12 +3019,12 @@ spec:
                     input: {
                       startAdornment: <SearchIcon sx={{ color: 'text.secondary', mr: 0.9, fontSize: 17 }} />,
                       endAdornment: (
-                        <Tooltip title="Open Command Palette (Ctrl+K / ⌘K)">
+                        <Tooltip title="Press / to focus table filter">
                           <Box
                             component="kbd"
-                            onClick={() => setCommandPaletteOpen(true)}
+                            onClick={() => searchInputRef.current?.focus()}
                             sx={{
-                              px: 0.7,
+                              px: 0.75,
                               py: 0.15,
                               borderRadius: 1,
                               fontSize: '0.68rem',
@@ -2991,7 +3038,7 @@ spec:
                               userSelect: 'none',
                             }}
                           >
-                            ⌘K
+                            /
                           </Box>
                         </Tooltip>
                       ),
@@ -3001,7 +3048,7 @@ spec:
 
                 {/* Quick Status Filter Pills for Tab 1 (Pods) */}
                 {activeTab === 1 && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, flexWrap: 'wrap' }}>
                     <Chip
                       label={`All (${pods.length})`}
                       size="small"
@@ -3011,7 +3058,7 @@ spec:
                       sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
-                      label={`Running (${pods.filter((p) => p.status === 'Running' || p.status === 'Completed').length})`}
+                      label={`Running (${pods.filter((p) => p.status === 'Running').length})`}
                       size="small"
                       variant={podStatusFilter === 'running' ? 'filled' : 'outlined'}
                       color="success"
@@ -3027,7 +3074,14 @@ spec:
                       sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
-                      label={`Issues (${pods.filter((p) => p.status !== 'Running' && p.status !== 'Completed' && p.status !== 'Pending').length})`}
+                      label={`Completed (${pods.filter((p) => p.status === 'Succeeded' || p.status === 'Completed').length})`}
+                      size="small"
+                      variant={podStatusFilter === 'completed' ? 'filled' : 'outlined'}
+                      onClick={() => { setPodStatusFilter('completed'); setPage(0); }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
+                    />
+                    <Chip
+                      label={`Issues (${pods.filter((p) => p.status !== 'Running' && p.status !== 'Succeeded' && p.status !== 'Completed' && p.status !== 'Pending').length})`}
                       size="small"
                       variant={podStatusFilter === 'issues' ? 'filled' : 'outlined'}
                       color="error"
@@ -3156,13 +3210,15 @@ spec:
             <Box
               sx={{
                 flexGrow: 1,
-                overflowY: 'auto',
+                display: 'flex',
+                overflow: 'hidden',
                 borderRadius: 2.25,
                 border: '1px solid',
                 borderColor: 'divider',
                 bgcolor: activeTab === 0 ? 'transparent' : 'background.paper',
               }}
             >
+              <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
               {/* TAB 0: OVERVIEW */}
               {activeTab === 0 && (
                 <ClusterOverviewObservability
@@ -3181,6 +3237,7 @@ spec:
                   ingresses={ingresses}
                   onNavigateTab={(tab) => setActiveTab(tab)}
                   onOpenConsole={handleToggleConsole}
+                  onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
                   onRefresh={handleRefreshAll}
                 />
               )}
@@ -3259,20 +3316,29 @@ spec:
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {paginate(filteredPods).map((pod) => (
-                      <TableRow key={`${pod.namespace}-${pod.name}`} hover>
+                    {paginate(filteredPods).map((pod) => {
+                      const isInspected = inspectedResource?.kind === 'Pod' && inspectedResource?.data?.name === pod.name && inspectedResource?.data?.namespace === pod.namespace;
+                      const isHealthyStatus = pod.status === 'Running' || pod.status === 'Completed' || pod.status === 'Succeeded';
+                      return (
+                      <TableRow
+                        key={`${pod.namespace}-${pod.name}`}
+                        hover
+                        selected={isInspected}
+                        onClick={() => setInspectedResource({ data: pod, kind: 'Pod' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
                         <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                           <Checkbox checked={isRowSelected(pod)} onChange={() => handleToggleRowSelect(pod)} />
                         </TableCell>
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{pod.name}</TableCell>
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pod.namespace}</TableCell>
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', fontSize: '0.78rem' }}>{pod.ready || '1/1'}</TableCell>
-                        <TableCell>
-                          <Tooltip title={pod.status !== 'Running' && pod.status !== 'Completed' ? 'Click for root-cause diagnosis' : ''}>
+                        <TableCell onClick={(e) => { if (!isHealthyStatus && pod.status !== 'Pending') e.stopPropagation(); }}>
+                          <Tooltip title={!isHealthyStatus && pod.status !== 'Pending' ? 'Click for root-cause diagnosis' : ''}>
                             <StatusBadge
                               label={pod.status}
                               tone={pod.status === 'Running' ? 'success' : pod.status === 'Pending' ? 'warning' : pod.status === 'Completed' || pod.status === 'Succeeded' ? 'neutral' : 'error'}
-                              onClick={pod.status !== 'Running' && pod.status !== 'Completed' ? () => setDiagnosticPod({ name: pod.name, namespace: pod.namespace || selectedNamespace || 'default' }) : undefined}
+                              onClick={!isHealthyStatus && pod.status !== 'Pending' ? () => setDiagnosticPod({ name: pod.name, namespace: pod.namespace || selectedNamespace || 'default' }) : undefined}
                             />
                           </Tooltip>
                         </TableCell>
@@ -3290,7 +3356,7 @@ spec:
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: pod.restarts > 0 ? 'warning.main' : 'text.secondary', fontWeight: pod.restarts > 0 ? 600 : 400 }}>
                           {pod.restarts}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 165, whiteSpace: 'nowrap' }}>
                           {pod.node ? (
                             <Tooltip title={`Node: ${pod.node} (Click to copy)`}>
                               <Box
@@ -3308,7 +3374,7 @@ spec:
                                   '&:hover': { color: 'primary.main', textDecoration: 'underline' },
                                 }}
                               >
-                                {pod.node}
+                                {formatMiddleTruncate(pod.node, 22)}
                               </Box>
                             </Tooltip>
                           ) : (
@@ -3318,10 +3384,10 @@ spec:
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>
                           {pod.ip || '—'}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {pod.image ? (
                             <Tooltip title={pod.image}>
-                              <span>{pod.image}</span>
+                              <span>{formatImageShort(pod.image)}</span>
                             </Tooltip>
                           ) : (
                             '—'
@@ -3330,7 +3396,7 @@ spec:
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{pod.age}</TableCell>
                         {renderRowActionCell(pod, 1)}
                       </TableRow>
-                    ))}
+                    );})}
                   </TableBody>
                 </Table>
               )}
@@ -3399,32 +3465,49 @@ spec:
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {paginate(filteredDeployments).map((dep) => (
-                      <TableRow key={`${dep.namespace}-${dep.name}`} hover>
+                    {paginate(filteredDeployments).map((dep) => {
+                      const isInspected = inspectedResource?.kind === 'Deployment' && inspectedResource?.data?.name === dep.name && inspectedResource?.data?.namespace === dep.namespace;
+                      const pct = dep.replicas > 0 ? Math.min(100, Math.round((dep.readyReplicas / dep.replicas) * 100)) : 0;
+                      const healthy = dep.readyReplicas === dep.replicas && dep.replicas > 0;
+                      return (
+                      <TableRow
+                        key={`${dep.namespace}-${dep.name}`}
+                        hover
+                        selected={isInspected}
+                        onClick={() => setInspectedResource({ data: dep, kind: 'Deployment' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
                         <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                           <Checkbox checked={isRowSelected(dep)} onChange={() => handleToggleRowSelect(dep)} />
                         </TableCell>
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{dep.name}</TableCell>
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{dep.namespace}</TableCell>
-                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: dep.readyReplicas === dep.replicas ? 'success.main' : 'warning.main' }}>
-                          {dep.readyReplicas}/{dep.replicas}
+                        <TableCell sx={{ minWidth: 118 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Box sx={{ width: 42, height: 4, borderRadius: 99, bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)', overflow: 'hidden' }}>
+                              <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: healthy ? 'success.main' : 'warning.main' }} />
+                            </Box>
+                            <Typography component="span" sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontSize: '0.76rem', fontVariantNumeric: 'tabular-nums', color: healthy ? 'success.main' : 'warning.main' }}>
+                              {dep.readyReplicas}/{dep.replicas}
+                            </Typography>
+                          </Box>
                         </TableCell>
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.replicas}</TableCell>
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.updatedReplicas}</TableCell>
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.availableReplicas}</TableCell>
-                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {dep.image ? (
                             <Tooltip title={dep.image}>
-                              <span>{dep.image}</span>
+                              <span>{formatImageShort(dep.image)}</span>
                             </Tooltip>
                           ) : (
                             '-'
                           )}
                         </TableCell>
-                        <TableCell>{dep.age}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{dep.age}</TableCell>
                         {renderRowActionCell(dep, 2)}
                       </TableRow>
-                    ))}
+                    );})}
                   </TableBody>
                 </Table>
               )}
@@ -3448,18 +3531,24 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredDaemonSets).map((ds) => (
-                      <TableRow key={`${ds.namespace}-${ds.name}`} hover>
-                        <TableCell sx={{ fontWeight: 700 }}>{ds.name}</TableCell>
-                        <TableCell><Chip label={ds.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
+                      <TableRow
+                        key={`${ds.namespace}-${ds.name}`}
+                        hover
+                        selected={inspectedResource?.kind === 'DaemonSet' && inspectedResource?.data?.name === ds.name}
+                        onClick={() => setInspectedResource({ data: ds, kind: 'DaemonSet' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
+                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontSize: '0.79rem', color: 'primary.main' }}>{ds.name}</TableCell>
+                        <TableCell><Chip label={ds.namespace} size="small" sx={{ fontSize: '0.68rem', borderRadius: 1 }} /></TableCell>
                         <TableCell>{ds.desiredNumberScheduled}</TableCell>
                         <TableCell>{ds.currentNumberScheduled}</TableCell>
                         <TableCell sx={{ fontWeight: 700, color: ds.numberReady === ds.desiredNumberScheduled ? 'success.main' : 'warning.main' }}>{ds.numberReady}</TableCell>
                         <TableCell>{ds.updatedNumberScheduled}</TableCell>
                         <TableCell>{ds.numberAvailable}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {ds.image ? (
                             <Tooltip title={ds.image}>
-                              <span>{ds.image}</span>
+                              <span>{formatImageShort(ds.image)}</span>
                             </Tooltip>
                           ) : (
                             '-'
@@ -3489,15 +3578,21 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredStatefulSets).map((sts) => (
-                      <TableRow key={sts.name} hover>
-                        <TableCell sx={{ fontWeight: 700 }}>{sts.name}</TableCell>
-                        <TableCell><Chip label={sts.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
+                      <TableRow
+                        key={sts.name}
+                        hover
+                        selected={inspectedResource?.kind === 'StatefulSet' && inspectedResource?.data?.name === sts.name}
+                        onClick={() => setInspectedResource({ data: sts, kind: 'StatefulSet' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
+                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontSize: '0.79rem', color: 'primary.main' }}>{sts.name}</TableCell>
+                        <TableCell><Chip label={sts.namespace} size="small" sx={{ fontSize: '0.68rem', borderRadius: 1 }} /></TableCell>
                         <TableCell sx={{ fontWeight: 700, color: sts.readyReplicas === sts.replicas ? 'success.main' : 'warning.main' }}>{sts.readyReplicas} / {sts.replicas}</TableCell>
                         <TableCell>{sts.replicas}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {sts.image ? (
                             <Tooltip title={sts.image}>
-                              <span>{sts.image}</span>
+                              <span>{formatImageShort(sts.image)}</span>
                             </Tooltip>
                           ) : (
                             '-'
@@ -3650,7 +3745,13 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredServices).map((svc) => (
-                      <TableRow key={svc.name} hover>
+                      <TableRow
+                        key={`${svc.namespace}-${svc.name}`}
+                        hover
+                        selected={inspectedResource?.kind === 'Service' && inspectedResource?.data?.name === svc.name}
+                        onClick={() => setInspectedResource({ data: svc, kind: 'Service' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
                         <TableCell sx={{ fontWeight: 700 }}>{svc.name}</TableCell>
                         <TableCell><Chip label={svc.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
                         <TableCell><Chip label={svc.type} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
@@ -3681,7 +3782,13 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredIngresses).map((ing) => (
-                      <TableRow key={`${ing.namespace}-${ing.name}`} hover>
+                      <TableRow
+                        key={`${ing.namespace}-${ing.name}`}
+                        hover
+                        selected={inspectedResource?.kind === 'Ingress' && inspectedResource?.data?.name === ing.name}
+                        onClick={() => setInspectedResource({ data: ing, kind: 'Ingress' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
                         <TableCell sx={{ fontWeight: 700 }}>{ing.name}</TableCell>
                         <TableCell><Chip label={ing.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
                         <TableCell>{ing.ingressClass}</TableCell>
@@ -3887,7 +3994,13 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredNodes).map((node) => (
-                      <TableRow key={node.name} hover>
+                      <TableRow
+                        key={node.name}
+                        hover
+                        selected={inspectedResource?.kind === 'Node' && inspectedResource?.data?.name === node.name}
+                        onClick={() => setInspectedResource({ data: node, kind: 'Node' })}
+                        sx={{ cursor: 'pointer' }}
+                      >
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontSize: '0.8rem', color: 'primary.main' }}>
                           <Tooltip title="Click to copy node name">
                             <Box
@@ -4433,7 +4546,7 @@ spec:
 
               {/* TAB 26: VISUAL TOPOLOGY GRAPH */}
               {activeTab === 26 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 145px)', minHeight: 640 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
                   <ClusterTopologyGraph
                     clusterId={effectiveClusterId}
                     initialNamespace={selectedNamespace}
@@ -4449,7 +4562,7 @@ spec:
 
               {/* TAB 27: EMBEDDED SETTINGS VIEW */}
               {activeTab === 27 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 145px)', minHeight: 640 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
                   <SettingsDialog
                     open={true}
                     embedded={true}
@@ -4460,7 +4573,7 @@ spec:
 
               {/* TAB 28: EMBEDDED PORT FORWARD MANAGER */}
               {activeTab === 28 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 145px)', minHeight: 640 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
                   <PortForwardDrawer
                     open={true}
                     embedded={true}
@@ -4474,20 +4587,21 @@ spec:
 
               {/* TAB 30-39: EMBEDDED GITOPS ENGINE (FLUXCD) */}
               {[30, 33, 34, 35, 36, 37, 38, 39].includes(activeTab) && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 145px)', minHeight: 640 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
                   <GitOpsDashboard
                     clusterId={effectiveClusterId}
                     namespaces={namespaces}
                     embedded={true}
                     initialTab={activeTab}
                     onClose={() => setActiveTab(0)}
+                    onSyncSidebarTab={(tabNum) => setActiveTab(tabNum)}
                   />
                 </Box>
               )}
 
               {/* TAB 32: EMBEDDED SECURITY POSTURE & CIS BENCHMARK AUDIT */}
               {activeTab === 32 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 145px)', minHeight: 640 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
                   <SecurityPostureDrawer
                     open={true}
                     embedded={true}
@@ -4498,6 +4612,28 @@ spec:
                 </Box>
               )}
 
+              </Box>
+              {activeTab !== 0 && activeTab !== 26 && activeTab < 27 && inspectedResource && (
+                <ResourceInspectorDrawer
+                  resource={inspectedResource.data}
+                  resourceKind={inspectedResource.kind}
+                  onClose={() => setInspectedResource(null)}
+                  onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
+                  onOpenExec={(res) => handleOpenExec(res)}
+                  onDiagnose={(res) =>
+                    setDiagnosticPod({
+                      name: res.name,
+                      namespace: res.namespace || selectedNamespace || 'default',
+                    })
+                  }
+                  onViewYaml={(res) => handleOpenYaml(res)}
+                  onDescribe={(res) => handleOpenDescribe(res)}
+                  onScale={(res) => handleOpenScale(res)}
+                  onRestart={(res) => handleOpenRollout(res)}
+                  onCordon={(res) => handleToggleCordonNode(res)}
+                  onDrain={(res) => handleOpenDrainNode(res)}
+                />
+              )}
             </Box>
           )}
 
@@ -4528,6 +4664,60 @@ spec:
           )}
         </Box>
       </Box>
+
+      {/* Dockable Bottom Terminal Workbench */}
+      <KubectlTerminalDrawer
+        open={kubectlShellOpen}
+        minimized={kubectlShellMinimized}
+        onOpen={handleToggleConsole}
+        onMinimize={handleMinimizeConsole}
+        onRestore={() => {
+          setKubectlShellMinimized(false);
+          setTopWindow('console');
+        }}
+        onClose={handleCloseConsoleSession}
+        clusterId={id}
+        zIndex={topWindow === 'console' ? 1330 : 1315}
+        onFocus={() => setTopWindow('console')}
+      />
+
+      {/* Docked Precision Bottom Status Bar */}
+      <WorkspaceStatusBar
+        clusterName={clusterMeta?.name || id}
+        namespace={selectedNamespace}
+        liveConnected={liveWatchConnected}
+        healthScore={healthData?.score}
+        isConsoleOpen={kubectlShellOpen && !kubectlShellMinimized}
+        isConsoleConnected={kubectlShellOpen}
+        isConsoleMinimized={kubectlShellOpen && kubectlShellMinimized}
+        onToggleConsole={handleToggleConsole}
+        onOpenCommandPalette={() => setCommandPaletteOpen((prev) => !prev)}
+        onToggleTopology={() => setActiveTab((prev) => (prev === 26 ? 0 : 26))}
+        isTopologyActive={activeTab === 26}
+        onTogglePortForward={() => setActiveTab((prev) => (prev === 28 ? 0 : 28))}
+        activePortForwardsCount={activePortForwards.length}
+        onToggleGitOps={() => setActiveTab((prev) => (prev === 30 ? 0 : 30))}
+        isGitOpsActive={[30, 33, 34, 35, 36, 37, 38, 39].includes(activeTab)}
+        onToggleSecurityPosture={() => setActiveTab((prev) => (prev === 32 ? 0 : 32))}
+        isSecurityActive={activeTab === 32}
+        onCreateResource={() => {
+          setCreateDialogOpen(true);
+          setTopWindow('yamlCreate');
+        }}
+        onAddCluster={() => setAddClusterOpen(true)}
+        onSwitchCluster={() => setSwitchClusterOpen(true)}
+        onOpenSettings={() => {
+          setActiveTab(27);
+          setSearchQuery('');
+        }}
+        onLogout={() => logout()}
+        execSessions={execSessions}
+        onToggleSession={(sessionId) => {
+          handleToggleExecSession(sessionId);
+          setTopWindow(sessionId);
+        }}
+        onCloseSession={handleCloseExecSession}
+      />
 
       {/* Shared Row Actions Overflow Menu */}
       <Menu
@@ -5649,50 +5839,6 @@ spec:
         />
       ))}
 
-      {/* Quick Action Dock */}
-      <ActionDock
-        isConsoleOpen={kubectlShellOpen && !kubectlShellMinimized}
-        isConsoleConnected={kubectlShellOpen}
-        isConsoleMinimized={kubectlShellOpen && kubectlShellMinimized}
-        onToggleConsole={handleToggleConsole}
-        onOpenCommandPalette={() => setCommandPaletteOpen((prev) => !prev)}
-        onToggleTopology={() => setActiveTab((prev) => (prev === 26 ? 0 : 26))}
-        isTopologyActive={activeTab === 26}
-        onTogglePortForward={() => setActiveTab((prev) => (prev === 28 ? 0 : 28))}
-        activePortForwardsCount={activePortForwards.length}
-        onToggleGitOps={() => setActiveTab((prev) => (prev === 30 ? 0 : 30))}
-        isGitOpsActive={activeTab === 30}
-        onToggleSecurityPosture={() => setActiveTab((prev) => (prev === 32 ? 0 : 32))}
-        onCreateResource={() => {
-          setCreateDialogOpen(true);
-          setTopWindow('yamlCreate');
-        }}
-        onAddCluster={() => setAddClusterOpen(true)}
-        onSwitchCluster={() => setSwitchClusterOpen(true)}
-        onLogout={() => logout()}
-        execSessions={execSessions}
-        onToggleSession={(sessionId) => {
-          handleToggleExecSession(sessionId);
-          setTopWindow(sessionId);
-        }}
-      />
-
-      {/* KubeConsole Window */}
-      {/* Modal Dialog KubeConsole Window */}
-      <KubectlTerminalDrawer
-        open={kubectlShellOpen}
-        minimized={kubectlShellMinimized}
-        onMinimize={handleMinimizeConsole}
-        onRestore={() => {
-          setKubectlShellMinimized(false);
-          setTopWindow('console');
-        }}
-        onClose={handleCloseConsoleSession}
-        clusterId={id}
-        zIndex={topWindow === 'console' ? 1330 : 1315}
-        onFocus={() => setTopWindow('console')}
-      />
-
       {/* System & Workspace Settings Dialog */}
       <SettingsDialog
         open={settingsDialogOpen}
@@ -5708,9 +5854,23 @@ spec:
         clusters={availableClusters}
         namespaces={namespaces}
         currentClusterId={effectiveClusterId}
+        pods={pods}
+        deployments={deployments}
+        services={services}
+        ingresses={ingresses}
+        nodes={nodes}
         onSwitchCluster={(newClusterId) => router.push(`/clusters/${newClusterId}`)}
         onSelectNamespace={(ns) => setSelectedNamespace(ns)}
         onNavigateTab={(tabIndex) => setActiveTab(tabIndex)}
+        onInspectResource={(resource, kind, targetTab) => {
+          if (selectedNamespace !== 'all' && resource?.namespace && resource.namespace !== selectedNamespace) {
+            setSelectedNamespace('all');
+          }
+          setActiveTab(targetTab);
+          setInspectedResource({ data: resource, kind });
+        }}
+        onOpenResourceLogs={(resource, kind) => handleOpenLogs(resource, kind)}
+        onOpenResourceExec={(resource) => handleOpenExec(resource)}
         onOpenConsole={handleToggleConsole}
         onOpenCreate={() => {
           setCreateDialogOpen(true);

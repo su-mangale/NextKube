@@ -92,6 +92,7 @@ export function TopologyInspectorPanel({
         height: '100%',
         borderLeft: `1px solid ${theme.palette.divider}`,
         bgcolor: isDark ? '#0e131e' : '#ffffff',
+        color: 'text.primary',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',

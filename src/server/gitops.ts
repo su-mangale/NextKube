@@ -80,6 +80,8 @@ export interface FluxKustomization {
   id: string;
   name: string;
   namespace: string;
+  sourceKind: 'GitRepository' | 'OCIRepository' | 'Bucket';
+  sourceName: string;
   sourceRef: { kind: 'GitRepository' | 'OCIRepository' | 'Bucket'; name: string; namespace?: string };
   path: string;
   targetNamespace: string;
@@ -90,6 +92,7 @@ export interface FluxKustomization {
   lastAppliedRevision: string;
   lastAttemptedRevision: string;
   lastAppliedAt: string;
+  lastReconciledAt: string;
   ready: boolean;
   suspended: boolean;
   statusMessage: string;
@@ -101,6 +104,10 @@ export interface FluxHelmRelease {
   id: string;
   name: string;
   namespace: string;
+  chartSourceKind: 'HelmRepository' | 'GitRepository' | 'OCIRepository';
+  chartSourceName: string;
+  chart: string;
+  version: string;
   chartName: string;
   chartVersion: string;
   sourceRef: { kind: 'HelmRepository' | 'GitRepository' | 'Bucket'; name: string; namespace?: string };
@@ -109,6 +116,7 @@ export interface FluxHelmRelease {
   currentRevision: number;
   lastAppliedRevision: string;
   lastAppliedAt: string;
+  lastReconciledAt: string;
   storageNamespace: string;
   upgradeRetries: number;
   valuesSummary: string;
@@ -124,6 +132,9 @@ export interface FluxImageRepository {
   namespace: string;
   image: string;
   interval: string;
+  scanStatus: 'OK' | 'Scanning' | 'Failed';
+  lastScannedAt: string;
+  scannedTagsCount: number;
   lastScanTime: string;
   tagsCount: number;
   ready: boolean;
@@ -584,16 +595,21 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
       const name = item.metadata?.name || 'kustomization';
       const cond = parseCondition(item.status);
       const srcRef = item.spec?.sourceRef || {};
+      const sourceKind: FluxKustomization['sourceKind'] =
+        srcRef.kind === 'OCIRepository' || srcRef.kind === 'Bucket'
+          ? srcRef.kind
+          : 'GitRepository';
+      const sourceName = srcRef.name || 'unknown';
+      const reconciledAt = cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso;
       return {
         id: `${ns}/${name}`,
         name,
         namespace: ns,
+        sourceKind,
+        sourceName,
         sourceRef: {
-          kind:
-            srcRef.kind === 'OCIRepository' || srcRef.kind === 'Bucket'
-              ? srcRef.kind
-              : 'GitRepository',
-          name: srcRef.name || 'unknown',
+          kind: sourceKind,
+          name: sourceName,
           namespace: srcRef.namespace || ns,
         },
         path: item.spec?.path || './',
@@ -606,7 +622,8 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
           : undefined,
         lastAppliedRevision: shortRevision(item.status?.lastAppliedRevision),
         lastAttemptedRevision: shortRevision(item.status?.lastAttemptedRevision),
-        lastAppliedAt: cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso,
+        lastAppliedAt: reconciledAt,
+        lastReconciledAt: reconciledAt,
         ready: cond.ready,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
@@ -625,18 +642,32 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
       const srcRef = chartSpec.sourceRef || item.spec?.chartRef || {};
       const historyList = Array.isArray(item.status?.history) ? item.status.history : [];
       const latestHist = historyList[0];
+      const chartName = chartSpec.chart || srcRef.name || name;
+      const chartVersion = String(latestHist?.chartVersion || chartSpec.version || 'latest');
+      const chartSourceKind: FluxHelmRelease['chartSourceKind'] =
+        srcRef.kind === 'GitRepository' || srcRef.kind === 'OCIRepository'
+          ? srcRef.kind
+          : 'HelmRepository';
+      const chartSourceName = srcRef.name || 'unknown';
+      const reconciledAt =
+        latestHist?.lastDeployed || cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso;
+
       return {
         id: `${ns}/${name}`,
         name,
         namespace: ns,
-        chartName: chartSpec.chart || srcRef.name || name,
-        chartVersion: latestHist?.chartVersion || chartSpec.version || 'latest',
+        chartSourceKind,
+        chartSourceName,
+        chart: chartName,
+        version: chartVersion,
+        chartName,
+        chartVersion,
         sourceRef: {
           kind:
             srcRef.kind === 'GitRepository' || srcRef.kind === 'Bucket'
               ? srcRef.kind
               : 'HelmRepository',
-          name: srcRef.name || 'unknown',
+          name: chartSourceName,
           namespace: srcRef.namespace || ns,
         },
         targetNamespace: item.spec?.targetNamespace || item.spec?.releaseName || ns,
@@ -645,8 +676,8 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         lastAppliedRevision: String(
           latestHist?.chartVersion || item.status?.lastAppliedRevision || 'pending'
         ),
-        lastAppliedAt:
-          latestHist?.lastDeployed || cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso,
+        lastAppliedAt: reconciledAt,
+        lastReconciledAt: reconciledAt,
         storageNamespace: item.spec?.storageNamespace || ns,
         upgradeRetries: Number(item.spec?.upgrade?.remediation?.retries ?? 0),
         valuesSummary: item.spec?.values
@@ -663,14 +694,19 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
       const ns = item.metadata?.namespace || 'flux-system';
       const name = item.metadata?.name || 'image-repo';
       const cond = parseCondition(item.status);
+      const scanTime = item.status?.lastScanResult?.scanTime || cond.lastTransitionTime || nowIso;
+      const tagCount = Number(item.status?.lastScanResult?.tagCount ?? 0);
       return {
         id: `${ns}/${name}`,
         name,
         namespace: ns,
         image: item.spec?.image || '',
         interval: item.spec?.interval || '5m',
-        lastScanTime: item.status?.lastScanResult?.scanTime || cond.lastTransitionTime || nowIso,
-        tagsCount: Number(item.status?.lastScanResult?.tagCount ?? 0),
+        scanStatus: cond.ready ? 'OK' : 'Failed',
+        lastScannedAt: scanTime,
+        scannedTagsCount: tagCount,
+        lastScanTime: scanTime,
+        tagsCount: tagCount,
         ready: cond.ready,
         suspended: Boolean(item.spec?.suspend),
       };

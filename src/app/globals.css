@@ -12,12 +12,33 @@ body {
   padding: 0;
   height: 100%;
   width: 100%;
-  background-color: #0a0c10;
-  color: #eef1f6;
   font-family: var(--font-sans, var(--font-sans-fallback));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background-color: #090b10;
+  color: #eef1f6;
+}
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: #f4f6f9;
+  color: #0f172a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 body {
