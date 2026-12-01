@@ -1,13 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Box,
   Typography,
-  Card,
-  CardContent,
   LinearProgress,
-  Chip,
   Button,
   Table,
   TableBody,
@@ -16,11 +13,9 @@ import {
   TableHead,
   TableRow,
   Paper,
-  Alert,
   Tooltip,
   useTheme,
 } from '@mui/material';
-import Grid from '@mui/material/Grid';
 import SpeedIcon from '@mui/icons-material/Speed';
 import MemoryIcon from '@mui/icons-material/Memory';
 import DnsIcon from '@mui/icons-material/Dns';
@@ -41,6 +36,7 @@ import {
   K8sIngress,
 } from '../types/dashboard.types';
 import { ClusterInfo } from '../context/cluster-context';
+import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
 
 export interface ClusterOverviewObservabilityProps {
   clusterMeta: ClusterInfo | null;
@@ -59,6 +55,21 @@ export interface ClusterOverviewObservabilityProps {
   onNavigateTab: (tabIndex: number) => void;
   onOpenConsole?: () => void;
   onRefresh?: () => void;
+}
+
+function formatK8sMemory(raw?: string): string {
+  if (!raw) return '—';
+  const kiMatch = raw.match(/^(\d+)Ki$/);
+  if (kiMatch) {
+    const gib = Number(kiMatch[1]) / (1024 * 1024);
+    return `${gib.toFixed(1)} GiB`;
+  }
+  const miMatch = raw.match(/^(\d+)Mi$/);
+  if (miMatch) {
+    const gib = Number(miMatch[1]) / 1024;
+    return `${gib.toFixed(1)} GiB`;
+  }
+  return raw;
 }
 
 export function ClusterOverviewObservability({
@@ -82,482 +93,546 @@ export function ClusterOverviewObservability({
   const muiTheme = useTheme();
   const isDark = muiTheme.palette.mode === 'dark';
 
-  // 1. Pods Breakdown
-  const runningPods = pods.filter((p) => p && p.status === 'Running');
-  const pendingPods = pods.filter((p) => p && p.status === 'Pending');
-  const failedPods = pods.filter(
-    (p) =>
-      p &&
-      (p.status === 'Failed' ||
+  const {
+    runningPods,
+    pendingPods,
+    failedPods,
+    succeededPods,
+    healthyDeployments,
+    healthyDaemonSets,
+    healthyStatefulSets,
+    readyNodes,
+    boundPvcs,
+    warningEvents,
+    podsByNode,
+  } = useMemo(() => {
+    const running: K8sPod[] = [];
+    const pending: K8sPod[] = [];
+    const failed: K8sPod[] = [];
+    const succeeded: K8sPod[] = [];
+    const nodePodCounts: Record<string, number> = {};
+
+    for (const p of pods) {
+      if (!p) continue;
+      if (p.node) {
+        nodePodCounts[p.node] = (nodePodCounts[p.node] || 0) + 1;
+      }
+      if (p.status === 'Running') running.push(p);
+      else if (p.status === 'Pending') pending.push(p);
+      else if (p.status === 'Succeeded' || p.status === 'Completed') succeeded.push(p);
+      else if (
+        p.status === 'Failed' ||
         p.status === 'CrashLoopBackOff' ||
-        (typeof p.status === 'string' && p.status.includes('Error')))
-  );
-  const succeededPods = pods.filter(
-    (p) => p && (p.status === 'Succeeded' || p.status === 'Completed')
-  );
+        (typeof p.status === 'string' && p.status.includes('Error'))
+      ) {
+        failed.push(p);
+      }
+    }
 
-  // 2. Workload Health Counts
-  const healthyDeployments = deployments.filter(
-    (d) => d && (d.readyReplicas || 0) >= (d.replicas || 1)
-  );
-  const healthyDaemonSets = daemonSets.filter(
-    (ds) => ds && (ds.numberReady || 0) >= (ds.desiredNumberScheduled || 1)
-  );
-  const healthyStatefulSets = statefulSets.filter(
-    (sts) => sts && (sts.readyReplicas || 0) >= (sts.replicas || 1)
-  );
-  const readyNodes = nodes.filter((n) => n && n.status === 'Ready');
-  const boundPvcs = pvcs.filter((p) => p && p.status === 'Bound');
+    return {
+      runningPods: running,
+      pendingPods: pending,
+      failedPods: failed,
+      succeededPods: succeeded,
+      healthyDeployments: deployments.filter((d) => d && (d.readyReplicas || 0) >= (d.replicas || 1)),
+      healthyDaemonSets: daemonSets.filter((ds) => ds && (ds.numberReady || 0) >= (ds.desiredNumberScheduled || 1)),
+      healthyStatefulSets: statefulSets.filter((sts) => sts && (sts.readyReplicas || 0) >= (sts.replicas || 1)),
+      readyNodes: nodes.filter((n) => n && n.status === 'Ready'),
+      boundPvcs: pvcs.filter((p) => p && p.status === 'Bound'),
+      warningEvents: events.filter((e) => e && e.type === 'Warning'),
+      podsByNode: nodePodCounts,
+    };
+  }, [pods, deployments, daemonSets, statefulSets, nodes, pvcs, events]);
 
-  // 3. Resource Allocation Telemetry (CPU & Memory)
   const metrics = dashboardInfo?.metrics || {};
-  const cpuPercent =
-    metrics.cpuUsagePercent ??
-    (nodes.length > 0
-      ? 28
-      : 24);
-  const memPercent =
-    metrics.memoryUsagePercent ??
-    (nodes.length > 0
-      ? 45
-      : 42);
+  const hasRealCpu = metrics.cpuUsagePercent !== undefined && metrics.cpuUsagePercent !== null;
+  const hasRealMem = metrics.memoryUsagePercent !== undefined && metrics.memoryUsagePercent !== null;
+  const cpuPercent = metrics.cpuUsagePercent ?? 0;
+  const memPercent = metrics.memoryUsagePercent ?? 0;
 
-  const cpuCoresUsed = metrics.cpuCoresUsed ?? (nodes.length * 1.5).toFixed(1);
-  const cpuCoresTotal = metrics.cpuCoresTotal ?? (nodes.length * 4 || 8);
-  const memGibUsed = metrics.memoryGibUsed ?? (nodes.length * 4.2).toFixed(1);
-  const memGibTotal = metrics.memoryGibTotal ?? (nodes.length * 16 || 32);
+  const cpuCoresUsed = metrics.cpuCoresUsed ?? '—';
+  const cpuCoresTotal = metrics.cpuCoresTotal ?? (nodes.length > 0 ? nodes.reduce((acc, n) => acc + (parseInt(n.cpuCapacity || '0', 10) || 0), 0) || '—' : '—');
+  const memGibUsed = metrics.memoryGibUsed ?? '—';
+  const memGibTotal = metrics.memoryGibTotal ?? '—';
 
-  // 4. Warning Events (Alert stream)
-  const warningEvents = events.filter((e) => e && e.type === 'Warning');
+  const matrixItems = [
+    {
+      label: 'Deployments',
+      count: deployments.length,
+      summary: `${healthyDeployments.length}/${deployments.length} ready`,
+      healthy: healthyDeployments.length === deployments.length,
+      tabIndex: 2,
+    },
+    {
+      label: 'DaemonSets',
+      count: daemonSets.length,
+      summary: `${healthyDaemonSets.length}/${daemonSets.length} ready`,
+      healthy: healthyDaemonSets.length === daemonSets.length,
+      tabIndex: 3,
+    },
+    {
+      label: 'StatefulSets',
+      count: statefulSets.length,
+      summary: `${healthyStatefulSets.length}/${statefulSets.length} ready`,
+      healthy: healthyStatefulSets.length === statefulSets.length,
+      tabIndex: 4,
+    },
+    {
+      label: 'Services',
+      count: services.length,
+      summary: `${services.filter((s) => s.type === 'LoadBalancer').length} LB / ${services.filter((s) => s.type === 'ClusterIP').length} ClusterIP`,
+      healthy: true,
+      tabIndex: 8,
+    },
+    {
+      label: 'Ingresses',
+      count: ingresses.length,
+      summary: `${ingresses.length} active routes`,
+      healthy: true,
+      tabIndex: 9,
+    },
+    {
+      label: 'Persistent Claims',
+      count: pvcs.length,
+      summary: `${boundPvcs.length}/${pvcs.length} bound`,
+      healthy: boundPvcs.length === pvcs.length,
+      tabIndex: 13,
+    },
+  ];
 
   return (
-    <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 3 }}>
-      {/* 1. Key Observability Resource Allocation & Capacity Telemetry */}
-      <Grid container spacing={2}>
-        {/* CPU Utilization */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card
-            variant="outlined"
-            sx={{
-              borderRadius: 3,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-              height: '100%',
-            }}
-          >
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  CPU ALLOCATION
-                </Typography>
-                <SpeedIcon sx={{ fontSize: 18, color: cpuPercent > 80 ? 'error.main' : 'info.main' }} />
-              </Box>
-              <Typography variant="h4" sx={{ fontWeight: 800, my: 0.5, color: cpuPercent > 80 ? 'error.main' : 'info.main' }}>
-                {cpuPercent}%
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {cpuCoresUsed} of {cpuCoresTotal} Cores Reserved
-              </Typography>
-              <LinearProgress
-                variant="determinate"
-                value={Math.min(cpuPercent, 100)}
-                color={cpuPercent > 85 ? 'error' : cpuPercent > 70 ? 'warning' : 'info'}
-                sx={{ height: 6, borderRadius: 2 }}
-              />
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Memory Allocation */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card
-            variant="outlined"
-            sx={{
-              borderRadius: 3,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-              height: '100%',
-            }}
-          >
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  MEMORY ALLOCATION
-                </Typography>
-                <MemoryIcon sx={{ fontSize: 18, color: memPercent > 80 ? 'error.main' : 'primary.main' }} />
-              </Box>
-              <Typography variant="h4" sx={{ fontWeight: 800, my: 0.5, color: memPercent > 80 ? 'error.main' : 'primary.main' }}>
-                {memPercent}%
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {memGibUsed} GiB of {memGibTotal} GiB In-Use
-              </Typography>
-              <LinearProgress
-                variant="determinate"
-                value={Math.min(memPercent, 100)}
-                color={memPercent > 85 ? 'error' : memPercent > 70 ? 'warning' : 'primary'}
-                sx={{ height: 6, borderRadius: 2 }}
-              />
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Pods Running vs Capacity */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card
-            variant="outlined"
-            sx={{
-              borderRadius: 3,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-              height: '100%',
-              cursor: 'pointer',
-              transition: 'transform 0.2s, border-color 0.2s',
-              '&:hover': { borderColor: 'success.main', transform: 'translateY(-2px)' },
-            }}
-            onClick={() => onNavigateTab(1)}
-          >
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  PODS FLEET
-                </Typography>
-                <LayersOutlinedIcon sx={{ fontSize: 18, color: 'success.main' }} />
-              </Box>
-              <Typography variant="h4" sx={{ fontWeight: 800, my: 0.5, color: 'success.main' }}>
-                {runningPods.length} / {pods.length}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {runningPods.length} Running • {pendingPods.length} Pending • {failedPods.length} Failed • {succeededPods.length} Done
-              </Typography>
-              <LinearProgress
-                variant="determinate"
-                value={pods.length > 0 ? (runningPods.length / pods.length) * 100 : 100}
-                color="success"
-                sx={{ height: 6, borderRadius: 2 }}
-              />
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Nodes Health */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card
-            variant="outlined"
-            sx={{
-              borderRadius: 3,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-              height: '100%',
-              cursor: 'pointer',
-              transition: 'transform 0.2s, border-color 0.2s',
-              '&:hover': { borderColor: 'secondary.main', transform: 'translateY(-2px)' },
-            }}
-            onClick={() => onNavigateTab(14)}
-          >
-            <CardContent>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  NODES FLEET
-                </Typography>
-                <DnsIcon sx={{ fontSize: 18, color: 'secondary.main' }} />
-              </Box>
-              <Typography variant="h4" sx={{ fontWeight: 800, my: 0.5, color: 'secondary.main' }}>
-                {readyNodes.length} / {nodes.length}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {readyNodes.length} Ready • {nodes.length - readyNodes.length} NotReady
-              </Typography>
-              <LinearProgress
-                variant="determinate"
-                value={nodes.length > 0 ? (readyNodes.length / nodes.length) * 100 : 100}
-                color="secondary"
-                sx={{ height: 6, borderRadius: 2 }}
-              />
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
-
-      {/* 3. Workload Fleet Distribution Matrix */}
+    <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+      {/* 1. Unified 4-Cell Operational Telemetry Strip */}
       <Paper
-        elevation={0}
+        variant="outlined"
         sx={{
-          p: 2.5,
-          borderRadius: 3,
-          border: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-          bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#ffffff',
+          borderRadius: 2,
+          bgcolor: 'background.paper',
+          borderColor: 'divider',
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' },
+          overflow: 'hidden',
         }}
       >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.75rem' }}>
-            Workload Fleet Observability Matrix
+        {/* CPU Allocation */}
+        <Box
+          sx={{
+            p: 2.25,
+            borderBottom: { xs: '1px solid', lg: 'none' },
+            borderRight: { sm: '1px solid' },
+            borderColor: 'divider',
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.8rem' }}>
+              CPU allocation
+            </Typography>
+            <SpeedIcon sx={{ fontSize: 17, color: hasRealCpu && cpuPercent > 80 ? 'error.main' : 'text.secondary' }} />
+          </Box>
+          <Typography
+            sx={{
+              fontSize: '1.65rem',
+              fontWeight: 600,
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              letterSpacing: '-0.03em',
+              lineHeight: 1.15,
+              color: hasRealCpu && cpuPercent > 80 ? 'error.main' : 'text.primary',
+            }}
+          >
+            {hasRealCpu ? `${cpuPercent}%` : `${cpuCoresTotal} cores`}
+          </Typography>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ display: 'block', mt: 0.6, mb: 1.4, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}
+          >
+            {hasRealCpu ? `${cpuCoresUsed} / ${cpuCoresTotal} cores reserved` : `Allocatable across ${nodes.length} nodes`}
+          </Typography>
+          <LinearProgress
+            variant="determinate"
+            value={hasRealCpu ? Math.min(cpuPercent, 100) : nodes.length > 0 ? 100 : 0}
+            color={cpuPercent > 85 ? 'error' : cpuPercent > 70 ? 'warning' : 'primary'}
+            sx={{ height: 3, borderRadius: 1, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' }}
+          />
+        </Box>
+
+        {/* Memory Allocation */}
+        <Box
+          sx={{
+            p: 2.25,
+            borderBottom: { xs: '1px solid', lg: 'none' },
+            borderRight: { lg: '1px solid' },
+            borderColor: 'divider',
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.8rem' }}>
+              Memory allocation
+            </Typography>
+            <MemoryIcon sx={{ fontSize: 17, color: hasRealMem && memPercent > 80 ? 'error.main' : 'text.secondary' }} />
+          </Box>
+          <Typography
+            sx={{
+              fontSize: '1.65rem',
+              fontWeight: 600,
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              letterSpacing: '-0.03em',
+              lineHeight: 1.15,
+              color: hasRealMem && memPercent > 80 ? 'error.main' : 'text.primary',
+            }}
+          >
+            {hasRealMem ? `${memPercent}%` : `${nodes.reduce((sum, n) => sum + parseFloat(formatK8sMemory(n.memoryCapacity)) || sum, 0).toFixed(0)} GiB`}
+          </Typography>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ display: 'block', mt: 0.6, mb: 1.4, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}
+          >
+            {hasRealMem ? `${memGibUsed} / ${memGibTotal} GiB in use` : `Cluster RAM capacity across ${nodes.length} nodes`}
+          </Typography>
+          <LinearProgress
+            variant="determinate"
+            value={hasRealMem ? Math.min(memPercent, 100) : nodes.length > 0 ? 100 : 0}
+            color={memPercent > 85 ? 'error' : memPercent > 70 ? 'warning' : 'primary'}
+            sx={{ height: 3, borderRadius: 1, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' }}
+          />
+        </Box>
+
+        {/* Pod Fleet */}
+        <Box
+          onClick={() => onNavigateTab(1)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateTab(1);
+            }
+          }}
+          sx={{
+            p: 2.25,
+            borderBottom: { xs: '1px solid', sm: 'none' },
+            borderRight: { sm: '1px solid' },
+            borderColor: 'divider',
+            cursor: 'pointer',
+            transition: `background-color 140ms ${EASE_OUT}`,
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.025)' : 'rgba(15, 23, 42, 0.02)',
+              },
+            },
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.8rem' }}>
+              Pod fleet
+            </Typography>
+            <LayersOutlinedIcon sx={{ fontSize: 17, color: failedPods.length > 0 ? 'error.main' : 'success.main' }} />
+          </Box>
+          <Typography
+            sx={{
+              fontSize: '1.65rem',
+              fontWeight: 600,
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              letterSpacing: '-0.03em',
+              lineHeight: 1.15,
+              color: 'text.primary',
+            }}
+          >
+            {runningPods.length}
+            <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+              {' / '}
+              {pods.length}
+            </Box>
+          </Typography>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ display: 'block', mt: 0.6, mb: 1.4, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}
+          >
+            {runningPods.length} running / {pendingPods.length} pending / {failedPods.length} failed / {succeededPods.length} done
+          </Typography>
+          <LinearProgress
+            variant="determinate"
+            value={pods.length > 0 ? (runningPods.length / pods.length) * 100 : 100}
+            color={failedPods.length > 0 ? 'warning' : 'success'}
+            sx={{ height: 3, borderRadius: 1, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' }}
+          />
+        </Box>
+
+        {/* Node Fleet */}
+        <Box
+          onClick={() => onNavigateTab(15)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateTab(15);
+            }
+          }}
+          sx={{
+            p: 2.25,
+            cursor: 'pointer',
+            transition: `background-color 140ms ${EASE_OUT}`,
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.025)' : 'rgba(15, 23, 42, 0.02)',
+              },
+            },
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.8rem' }}>
+              Node fleet
+            </Typography>
+            <DnsIcon sx={{ fontSize: 17, color: readyNodes.length < nodes.length ? 'warning.main' : 'success.main' }} />
+          </Box>
+          <Typography
+            sx={{
+              fontSize: '1.65rem',
+              fontWeight: 600,
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              letterSpacing: '-0.03em',
+              lineHeight: 1.15,
+              color: 'text.primary',
+            }}
+          >
+            {readyNodes.length}
+            <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+              {' / '}
+              {nodes.length}
+            </Box>
+          </Typography>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ display: 'block', mt: 0.6, mb: 1.4, fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem' }}
+          >
+            {readyNodes.length} ready / {nodes.length - readyNodes.length} not ready
+          </Typography>
+          <LinearProgress
+            variant="determinate"
+            value={nodes.length > 0 ? (readyNodes.length / nodes.length) * 100 : 100}
+            color={readyNodes.length < nodes.length ? 'warning' : 'success'}
+            sx={{ height: 3, borderRadius: 1, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' }}
+          />
+        </Box>
+      </Paper>
+
+      {/* 2. Workload & Network Inventory */}
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 2.25,
+          borderRadius: 2,
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.75, flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary', fontSize: '0.875rem' }}>
+            Workload & Network Inventory
           </Typography>
           <Button
             size="small"
             variant="outlined"
-            startIcon={<HubIcon sx={{ fontSize: 16 }} />}
+            startIcon={<HubIcon sx={{ fontSize: 15 }} />}
             onClick={() => onNavigateTab(26)}
             sx={{
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 700,
-              fontSize: '0.75rem',
+              borderRadius: 1.5,
+              fontWeight: 500,
+              fontSize: '0.78rem',
+              borderColor: 'divider',
+              color: 'text.primary',
             }}
           >
-            Visual Topology Map
+            Open Topology Map
           </Button>
         </Box>
 
-        <Grid container spacing={2}>
-          {/* Deployments */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' },
+            gap: 1.25,
+          }}
+        >
+          {matrixItems.map((item) => (
             <Box
-              onClick={() => onNavigateTab(2)}
+              key={item.label}
+              onClick={() => onNavigateTab(item.tabIndex)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onNavigateTab(item.tabIndex);
+                }
+              }}
               sx={{
-                p: 2,
-                borderRadius: 2.5,
+                p: 1.5,
+                borderRadius: 1.75,
                 border: '1px solid',
                 borderColor: 'divider',
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.015)' : '#fafbfc',
                 cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
+                transition: `border-color 140ms ${EASE_OUT}, background-color 140ms ${EASE_OUT}`,
+                '@media (hover: hover) and (pointer: fine)': {
+                  '&:hover': {
+                    bgcolor: isDark ? 'rgba(255, 255, 255, 0.035)' : '#f3f5f8',
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.2)',
+                  },
+                },
               }}
             >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                Deployments
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.74rem' }}>
+                {item.label}
               </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {deployments.length}
+              <Typography
+                sx={{
+                  fontSize: '1.35rem',
+                  fontWeight: 600,
+                  fontFamily: MONO_FONT_FAMILY,
+                  fontVariantNumeric: 'tabular-nums',
+                  my: 0.4,
+                  color: 'text.primary',
+                }}
+              >
+                {item.count}
               </Typography>
-              <Chip
-                label={`${healthyDeployments.length}/${deployments.length} Ready`}
-                size="small"
-                color={healthyDeployments.length === deployments.length ? 'success' : 'warning'}
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65 }}>
+                <Box
+                  sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    bgcolor: item.healthy ? 'success.main' : 'warning.main',
+                  }}
+                />
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{
+                    fontSize: '0.7rem',
+                    fontFamily: MONO_FONT_FAMILY,
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {item.summary}
+                </Typography>
+              </Box>
             </Box>
-          </Grid>
-
-          {/* DaemonSets */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <Box
-              onClick={() => onNavigateTab(3)}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                DaemonSets
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {daemonSets.length}
-              </Typography>
-              <Chip
-                label={`${healthyDaemonSets.length}/${daemonSets.length} Ready`}
-                size="small"
-                color={healthyDaemonSets.length === daemonSets.length ? 'success' : 'warning'}
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
-            </Box>
-          </Grid>
-
-          {/* StatefulSets */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <Box
-              onClick={() => onNavigateTab(4)}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                StatefulSets
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {statefulSets.length}
-              </Typography>
-              <Chip
-                label={`${healthyStatefulSets.length}/${statefulSets.length} Ready`}
-                size="small"
-                color={healthyStatefulSets.length === statefulSets.length ? 'success' : 'warning'}
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
-            </Box>
-          </Grid>
-
-          {/* Services */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <Box
-              onClick={() => onNavigateTab(7)}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                Services
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {services.length}
-              </Typography>
-              <Chip
-                label={`${services.filter((s) => s.type === 'LoadBalancer').length} LB • ${services.filter((s) => s.type === 'ClusterIP').length} ClusterIP`}
-                size="small"
-                variant="outlined"
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
-            </Box>
-          </Grid>
-
-          {/* Ingresses */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <Box
-              onClick={() => onNavigateTab(8)}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                Ingresses
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {ingresses.length}
-              </Typography>
-              <Chip
-                label={`${ingresses.length} Active Routes`}
-                size="small"
-                variant="outlined"
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
-            </Box>
-          </Grid>
-
-          {/* Storage Claims */}
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <Box
-              onClick={() => onNavigateTab(12)}
-              sx={{
-                p: 2,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>
-                Persistent Claims
-              </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 800, my: 0.5 }}>
-                {pvcs.length}
-              </Typography>
-              <Chip
-                label={`${boundPvcs.length}/${pvcs.length} Bound`}
-                size="small"
-                color={boundPvcs.length === pvcs.length ? 'success' : 'warning'}
-                sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
-              />
-            </Box>
-          </Grid>
-        </Grid>
+          ))}
+        </Box>
       </Paper>
 
-      {/* 4. Real-time Cluster Warning Events & Alerts Feed */}
+      {/* 3. Cluster Warning Events & Alerts Feed */}
       <Paper
-        elevation={0}
+        variant="outlined"
         sx={{
-          p: 2.5,
-          borderRadius: 3,
-          border: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-          bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#ffffff',
+          p: 2.25,
+          borderRadius: 2,
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
         }}
       >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.75 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <WarningAmberIcon sx={{ color: warningEvents.length > 0 ? 'warning.main' : 'success.main', fontSize: 20 }} />
-            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'text.primary', fontSize: '0.88rem' }}>
-              Real-time Cluster Alerts & Warning Events
+            <WarningAmberIcon sx={{ color: warningEvents.length > 0 ? 'warning.main' : 'success.main', fontSize: 18 }} />
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary', fontSize: '0.875rem' }}>
+              Cluster Alerts & Warning Events
             </Typography>
-            <Chip
-              label={`${warningEvents.length} Warning${warningEvents.length !== 1 ? 's' : ''}`}
-              size="small"
-              color={warningEvents.length > 0 ? 'warning' : 'success'}
-              sx={{ fontWeight: 750, height: 20, fontSize: '0.65rem' }}
-            />
+            <Typography
+              variant="caption"
+              sx={{
+                fontFamily: MONO_FONT_FAMILY,
+                fontVariantNumeric: 'tabular-nums',
+                px: 0.85,
+                py: 0.15,
+                borderRadius: 1,
+                fontSize: '0.7rem',
+                fontWeight: 600,
+                bgcolor:
+                  warningEvents.length > 0
+                    ? isDark ? 'rgba(217, 119, 6, 0.16)' : 'rgba(217, 119, 6, 0.1)'
+                    : isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(5, 150, 105, 0.1)',
+                color: warningEvents.length > 0 ? 'warning.main' : 'success.main',
+              }}
+            >
+              {warningEvents.length} {warningEvents.length === 1 ? 'warning' : 'warnings'}
+            </Typography>
           </Box>
           <Button
             size="small"
             endIcon={<ArrowForwardIcon sx={{ fontSize: 14 }} />}
             onClick={() => onNavigateTab(20)}
-            sx={{ fontWeight: 700, textTransform: 'none', fontSize: '0.75rem' }}
+            sx={{ fontWeight: 500, fontSize: '0.78rem' }}
           >
-            View All Cluster Events
+            View all events
           </Button>
         </Box>
 
         {warningEvents.length === 0 ? (
-          <Alert
-            severity="success"
-            icon={<CheckCircleRoundedIcon fontSize="inherit" />}
-            sx={{ borderRadius: 2, fontWeight: 600, fontSize: '0.84rem' }}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.25,
+              px: 1.75,
+              py: 1.25,
+              borderRadius: 1.5,
+              border: '1px solid',
+              borderColor: isDark ? 'rgba(16, 185, 129, 0.24)' : 'rgba(5, 150, 105, 0.2)',
+              bgcolor: isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(5, 150, 105, 0.05)',
+            }}
           >
-            Zero active warning events detected in cluster. All controllers, nodes, and scheduler pipelines are operating normally.
-          </Alert>
+            <CheckCircleRoundedIcon sx={{ color: 'success.main', fontSize: 18, flexShrink: 0 }} />
+            <Typography variant="body2" sx={{ fontWeight: 500, fontSize: '0.82rem', color: 'text.primary' }}>
+              No active warning events in this cluster. Controllers, nodes, and scheduler queues are operating normally.
+            </Typography>
+          </Box>
         ) : (
-          <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+          <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5 }}>
             <Table size="small">
-              <TableHead sx={{ bgcolor: 'action.hover' }}>
+              <TableHead>
                 <TableRow>
-                  <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>REASON</TableCell>
-                  <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>AFFECTED OBJECT</TableCell>
-                  <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>NAMESPACE</TableCell>
-                  <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>AGE</TableCell>
-                  <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>MESSAGE</TableCell>
+                  <TableCell>Reason</TableCell>
+                  <TableCell>Object</TableCell>
+                  <TableCell>Namespace</TableCell>
+                  <TableCell>Last seen</TableCell>
+                  <TableCell>Message</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {warningEvents.slice(0, 6).map((ev, i) => (
-                  <TableRow key={ev.id || i} hover>
+                  <TableRow key={ev.id || `${ev.namespace}-${ev.object}-${ev.reason}-${i}`} hover>
                     <TableCell>
-                      <Chip
-                        label={ev.reason || 'Warning'}
-                        size="small"
-                        color="warning"
-                        sx={{ fontWeight: 750, height: 20, fontSize: '0.65rem', borderRadius: 1 }}
-                      />
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'warning.main' }} />
+                        <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: 'warning.main' }}>
+                          {ev.reason || 'Warning'}
+                        </Typography>
+                      </Box>
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontSize: '0.8rem' }}>
+                    <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontSize: '0.78rem', color: 'text.primary' }}>
                       {ev.object || 'ClusterResource'}
                     </TableCell>
-                    <TableCell sx={{ fontSize: '0.78rem' }}>
-                      <Chip label={ev.namespace || 'default'} size="small" sx={{ height: 18, fontSize: '0.62rem' }} />
+                    <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>
+                      {ev.namespace || 'default'}
                     </TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
+                    <TableCell sx={{ color: 'text.secondary', fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
                       {ev.lastSeen || 'Recent'}
                     </TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontSize: '0.8rem', maxWidth: 450, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <TableCell sx={{ color: 'text.secondary', fontSize: '0.78rem', maxWidth: 460, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       <Tooltip title={ev.message || ''} arrow>
                         <span>{ev.message}</span>
                       </Tooltip>
@@ -570,108 +645,127 @@ export function ClusterOverviewObservability({
         )}
       </Paper>
 
-      {/* 5. Node Fleet Observability Table */}
+      {/* 4. Node Fleet Health & Capacity */}
       <Paper
-        elevation={0}
+        variant="outlined"
         sx={{
-          p: 2.5,
-          borderRadius: 3,
-          border: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'divider',
-          bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#ffffff',
+          p: 2.25,
+          borderRadius: 2,
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
         }}
       >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.75 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <DnsIcon sx={{ color: 'primary.main', fontSize: 20 }} />
-            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'text.primary', fontSize: '0.88rem' }}>
+            <DnsIcon sx={{ color: 'text.secondary', fontSize: 18 }} />
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary', fontSize: '0.875rem' }}>
               Node Fleet Health & Capacity
             </Typography>
-            <Chip
-              label={`${nodes.length} Node${nodes.length !== 1 ? 's' : ''}`}
-              size="small"
-              sx={{ fontWeight: 700, height: 20, fontSize: '0.65rem' }}
-            />
+            <Typography
+              variant="caption"
+              sx={{
+                fontFamily: MONO_FONT_FAMILY,
+                fontVariantNumeric: 'tabular-nums',
+                color: 'text.secondary',
+                fontSize: '0.74rem',
+              }}
+            >
+              ({nodes.length})
+            </Typography>
           </Box>
           <Button
             size="small"
             endIcon={<ArrowForwardIcon sx={{ fontSize: 14 }} />}
-            onClick={() => onNavigateTab(14)}
-            sx={{ fontWeight: 700, textTransform: 'none', fontSize: '0.75rem' }}
+            onClick={() => onNavigateTab(15)}
+            sx={{ fontWeight: 500, fontSize: '0.78rem' }}
           >
-            Manage Nodes
+            Manage nodes
           </Button>
         </Box>
 
-        <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+        <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5 }}>
           <Table size="small">
-            <TableHead sx={{ bgcolor: 'action.hover' }}>
+            <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>NODE NAME</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>STATUS</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>ROLE</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>CPU RESERVATION</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>MEMORY RESERVATION</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>K8S VERSION</TableCell>
-                <TableCell sx={{ fontWeight: 750, fontSize: '0.75rem' }}>INTERNAL IP</TableCell>
+                <TableCell>Node</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Role</TableCell>
+                <TableCell>Scheduled pods</TableCell>
+                <TableCell>CPU capacity</TableCell>
+                <TableCell>Memory capacity</TableCell>
+                <TableCell>Kubelet</TableCell>
+                <TableCell>Internal IP</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {nodes.map((node) => {
                 const isReady = node.status === 'Ready';
-                const nodeCpu = 32;
-                const nodeMem = 46;
+                const scheduled = node.podCount ?? podsByNode[node.name] ?? 0;
+                const podCap = parseInt(node.podsCapacity || '110', 10) || 110;
+                const podPct = Math.min(Math.round((scheduled / podCap) * 100), 100);
                 return (
-                  <TableRow key={node.name} hover>
-                    <TableCell sx={{ fontWeight: 750, color: 'primary.main', fontSize: '0.82rem' }}>
+                  <TableRow
+                    key={node.name}
+                    hover
+                    onClick={() => onNavigateTab(15)}
+                    sx={{ cursor: 'pointer' }}
+                  >
+                    <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.8rem' }}>
                       {node.name}
                     </TableCell>
                     <TableCell>
-                      <Chip
-                        label={node.status || 'Ready'}
-                        size="small"
-                        color={isReady ? 'success' : 'error'}
-                        sx={{ fontWeight: 750, height: 20, fontSize: '0.65rem', borderRadius: 1 }}
-                      />
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.78rem' }}>
-                      <Chip
-                        label={node.roles || 'worker'}
-                        size="small"
-                        variant="outlined"
-                        sx={{ height: 18, fontSize: '0.62rem', fontWeight: 650 }}
-                      />
-                    </TableCell>
-                    <TableCell sx={{ minWidth: 130 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <LinearProgress
-                          variant="determinate"
-                          value={Math.min(nodeCpu, 100)}
-                          color={nodeCpu > 80 ? 'error' : 'info'}
-                          sx={{ flexGrow: 1, height: 5, borderRadius: 1 }}
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7 }}>
+                        <Box
+                          sx={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            bgcolor: isReady ? 'success.main' : 'error.main',
+                          }}
                         />
-                        <Typography variant="caption" sx={{ fontWeight: 750, fontSize: '0.7rem' }}>
-                          {nodeCpu}%
+                        <Typography sx={{ fontSize: '0.78rem', fontWeight: 500, color: isReady ? 'success.main' : 'error.main' }}>
+                          {node.status || 'Ready'}
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ minWidth: 130 }}>
+                    <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>
+                      {node.roles || 'worker'}
+                    </TableCell>
+                    <TableCell sx={{ minWidth: 150 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <LinearProgress
                           variant="determinate"
-                          value={Math.min(nodeMem, 100)}
-                          color={nodeMem > 80 ? 'error' : 'primary'}
-                          sx={{ flexGrow: 1, height: 5, borderRadius: 1 }}
+                          value={podPct}
+                          color={podPct > 85 ? 'error' : podPct > 70 ? 'warning' : 'primary'}
+                          sx={{ flexGrow: 1, height: 4, borderRadius: 1, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' }}
                         />
-                        <Typography variant="caption" sx={{ fontWeight: 750, fontSize: '0.7rem' }}>
-                          {nodeMem}%
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            fontFamily: MONO_FONT_FAMILY,
+                            fontVariantNumeric: 'tabular-nums',
+                            fontWeight: 500,
+                            fontSize: '0.72rem',
+                            color: 'text.secondary',
+                          }}
+                        >
+                          {scheduled}/{podCap}
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontFamily: 'monospace', fontSize: '0.75rem' }}>
-                      {node.version || 'v1.30.0'}
+                    <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.76rem', color: 'text.primary' }}>
+                      {node.cpuAllocatable || node.cpuCapacity || '—'}
+                      {node.cpuAllocatable && node.cpuCapacity && node.cpuAllocatable !== node.cpuCapacity ? (
+                        <Box component="span" sx={{ color: 'text.secondary' }}>{` / ${node.cpuCapacity}`}</Box>
+                      ) : null}
                     </TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontFamily: 'monospace', fontSize: '0.75rem' }}>
+                    <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.76rem', color: 'text.primary' }}>
+                      {formatK8sMemory(node.memoryAllocatable || node.memoryCapacity)}
+                    </TableCell>
+                    <TableCell sx={{ color: 'text.secondary', fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>
+                      {node.version || '—'}
+                    </TableCell>
+                    <TableCell sx={{ color: 'text.secondary', fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem' }}>
                       {node.internalIp || '—'}
                     </TableCell>
                   </TableRow>

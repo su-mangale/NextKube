@@ -279,7 +279,7 @@ export const DraggablePaper = React.forwardRef<HTMLDivElement, DraggablePaperPro
                 alignItems: 'flex-end',
                 justifyContent: 'flex-end',
                 p: '3px',
-                transition: 'all 0.15s ease',
+                transition: 'background-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
                 '&:hover': {
                   bgcolor: 'rgba(56, 189, 248, 0.35)',
                   '& svg': { opacity: 1, color: '#38bdf8' },

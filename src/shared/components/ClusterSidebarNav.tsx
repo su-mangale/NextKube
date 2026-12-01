@@ -37,6 +37,7 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import TerminalRoundedIcon from '@mui/icons-material/TerminalRounded';
 import CompareArrowsRoundedIcon from '@mui/icons-material/CompareArrowsRounded';
 import GitHubIcon from '@mui/icons-material/GitHub';
+import { MONO_FONT_FAMILY, EASE_OUT } from '../theme/theme';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
 import FolderZipRoundedIcon from '@mui/icons-material/FolderZipRounded';
 import StoreRoundedIcon from '@mui/icons-material/StoreRounded';
@@ -236,7 +237,7 @@ export function ClusterSidebarNav({
 
   const renderNavItem = (item: NavItemDef, isChild = false, customAccent?: string) => {
     const isSelected = activeTab === item.tabIndex;
-    const accent = customAccent || (isDark ? '#38bdf8' : '#0284c7');
+    const accent = customAccent || (isDark ? '#60a5fa' : '#2563eb');
 
     const handleClick = () => {
       if (item.onClick) {
@@ -250,90 +251,75 @@ export function ClusterSidebarNav({
       <Box
         key={item.tabIndex}
         onClick={handleClick}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
         sx={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           px: 1.25,
-          py: 0.6,
+          py: 0.55,
           mx: isChild ? 0.5 : 1,
-          my: 0.2,
-          borderRadius: 2,
+          my: 0.15,
+          borderRadius: 1.5,
           cursor: 'pointer',
           position: 'relative',
-          transition: 'all 0.15s cubic-bezier(0.4, 0, 0.2, 1)',
+          transition: `background-color 120ms ${EASE_OUT}, color 120ms ${EASE_OUT}`,
           bgcolor: isSelected
             ? isDark
-              ? 'rgba(56, 189, 248, 0.09)'
-              : 'rgba(2, 132, 199, 0.07)'
+              ? 'rgba(59, 130, 246, 0.12)'
+              : 'rgba(37, 99, 235, 0.08)'
             : 'transparent',
-          border: isSelected
-            ? `1px solid ${isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.18)'}`
-            : '1px solid transparent',
           color: isSelected
             ? isDark
-              ? '#f8fafc'
-              : '#0f172a'
+              ? '#eef1f6'
+              : '#111827'
             : isDark
-              ? 'rgba(226, 232, 240, 0.72)'
-              : 'rgba(51, 65, 85, 0.85)',
-          '&:hover': {
-            bgcolor: isSelected
-              ? isDark
-                ? 'rgba(56, 189, 248, 0.14)'
-                : 'rgba(2, 132, 199, 0.11)'
-              : isDark
-                ? 'rgba(255, 255, 255, 0.045)'
-                : 'rgba(15, 23, 42, 0.04)',
-            color: isSelected
-              ? isDark
-                ? '#ffffff'
-                : '#0f172a'
-              : isDark
-                ? '#f8fafc'
-                : '#0f172a',
-            transform: isSelected ? 'none' : 'translateX(2px)',
-            '& .nav-icon-container': {
-              color: isSelected ? accent : isDark ? '#f8fafc' : '#0f172a',
-              transform: 'scale(1.06)',
+              ? 'rgba(238, 241, 246, 0.68)'
+              : '#4b5563',
+          '@media (hover: hover) and (pointer: fine)': {
+            '&:hover': {
+              bgcolor: isSelected
+                ? isDark
+                  ? 'rgba(59, 130, 246, 0.16)'
+                  : 'rgba(37, 99, 235, 0.12)'
+                : isDark
+                  ? 'rgba(255, 255, 255, 0.04)'
+                  : 'rgba(15, 23, 42, 0.04)',
+              color: isDark ? '#eef1f6' : '#111827',
             },
           },
         }}
       >
-        {/* Active subtle indicator notch */}
         {isSelected && (
           <Box
             sx={{
               position: 'absolute',
               left: 0,
-              top: '20%',
-              bottom: '20%',
-              width: 3,
-              borderRadius: '0 4px 4px 0',
+              top: '22%',
+              bottom: '22%',
+              width: 2.5,
+              borderRadius: '0 2px 2px 0',
               bgcolor: accent,
-              boxShadow: isDark ? `0 0 8px ${accent}` : `0 0 4px ${accent}40`,
             }}
           />
         )}
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, minWidth: 0, flexGrow: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0, flexGrow: 1 }}>
           <Box
-            className="nav-icon-container"
             sx={{
-              width: 24,
-              height: 24,
-              borderRadius: 1.5,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
-              bgcolor: isSelected
-                ? isDark
-                  ? `${accent}22`
-                  : `${accent}16`
-                : 'transparent',
-              color: isSelected ? accent : isDark ? 'rgba(148, 163, 184, 0.8)' : 'rgba(100, 116, 139, 0.85)',
-              transition: 'all 0.15s ease',
+              color: isSelected ? accent : isDark ? 'rgba(139, 149, 167, 0.85)' : '#6b7280',
+              transition: `color 120ms ${EASE_OUT}`,
             }}
           >
             {item.icon}
@@ -341,9 +327,9 @@ export function ClusterSidebarNav({
           <Typography
             variant="body2"
             sx={{
-              fontSize: '0.8rem',
-              fontWeight: isSelected ? 650 : 500,
-              letterSpacing: '-0.012em',
+              fontSize: '0.8125rem',
+              fontWeight: isSelected ? 600 : 450,
+              letterSpacing: '-0.01em',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -353,18 +339,17 @@ export function ClusterSidebarNav({
           </Typography>
         </Box>
 
-        {/* Live Active Badge */}
         {item.badge && (
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
-              gap: 0.6,
-              px: 0.8,
-              py: 0.2,
-              borderRadius: 10,
-              bgcolor: isDark ? 'rgba(16, 185, 129, 0.16)' : 'rgba(16, 185, 129, 0.12)',
-              border: `1px solid ${isDark ? 'rgba(16, 185, 129, 0.3)' : 'rgba(16, 185, 129, 0.25)'}`,
+              gap: 0.5,
+              px: 0.65,
+              py: 0.15,
+              borderRadius: 1,
+              bgcolor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(5, 150, 105, 0.1)',
+              border: `1px solid ${isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(5, 150, 105, 0.2)'}`,
             }}
           >
             <Box
@@ -372,23 +357,17 @@ export function ClusterSidebarNav({
                 width: 5,
                 height: 5,
                 borderRadius: '50%',
-                bgcolor: '#10b981',
-                boxShadow: '0 0 6px #10b981',
-                '@keyframes pulse': {
-                  '0%': { transform: 'scale(0.95)', opacity: 0.7 },
-                  '50%': { transform: 'scale(1.3)', opacity: 1 },
-                  '100%': { transform: 'scale(0.95)', opacity: 0.7 },
-                },
-                animation: 'pulse 1.8s infinite ease-in-out',
+                bgcolor: 'success.main',
               }}
             />
             <Typography
               sx={{
-                fontSize: '0.64rem',
-                fontWeight: 700,
-                color: isDark ? '#34d399' : '#059669',
-                fontFamily: 'monospace',
-                lineHeight: 1,
+                fontSize: '0.65rem',
+                fontWeight: 600,
+                color: isDark ? '#34d399' : '#047857',
+                fontFamily: MONO_FONT_FAMILY,
+                fontVariantNumeric: 'tabular-nums',
+                lineHeight: 1.1,
               }}
             >
               {item.badge}
@@ -401,15 +380,17 @@ export function ClusterSidebarNav({
 
   return (
     <Box
+      component="nav"
+      aria-label="Cluster navigation"
       sx={{
-        width: 248,
-        minWidth: 248,
-        maxWidth: 248,
+        width: 236,
+        minWidth: 236,
+        maxWidth: 236,
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        borderRight: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(226, 232, 240, 0.9)'}`,
-        bgcolor: isDark ? '#090d16' : '#fcfdfe',
+        borderRight: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.09)'}`,
+        bgcolor: isDark ? '#0c0f14' : '#f9fafb',
         overflow: 'hidden',
         userSelect: 'none',
       }}
@@ -422,24 +403,11 @@ export function ClusterSidebarNav({
           overflowX: 'hidden',
           py: 0.75,
           scrollbarWidth: 'thin',
-          scrollbarColor: isDark ? 'rgba(148, 163, 184, 0.15) transparent' : 'rgba(148, 163, 184, 0.2) transparent',
-          '&:hover': {
-            scrollbarColor: isDark ? 'rgba(148, 163, 184, 0.35) transparent' : 'rgba(148, 163, 184, 0.4) transparent',
-          },
-          '&::-webkit-scrollbar': {
-            width: '4px',
-          },
-          '&::-webkit-scrollbar-thumb': {
-            backgroundColor: isDark ? 'rgba(148, 163, 184, 0.15)' : 'rgba(148, 163, 184, 0.2)',
-            borderRadius: '4px',
-          },
-          '&:hover::-webkit-scrollbar-thumb': {
-            backgroundColor: isDark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(148, 163, 184, 0.4)',
-          },
+          scrollbarColor: isDark ? 'rgba(139, 149, 167, 0.18) transparent' : 'rgba(100, 116, 139, 0.2) transparent',
         }}
       >
         {/* Top Platform Level Section */}
-        <Box sx={{ px: 0.5, pt: 0.5, pb: 0.25 }}>
+        <Box sx={{ px: 0.5, pt: 0.25, pb: 0.25 }}>
           {renderNavItem({
             tabIndex: 0,
             label: 'Overview',
@@ -452,13 +420,12 @@ export function ClusterSidebarNav({
           })}
         </Box>
 
-        {/* Subtle Horizontal Divider */}
         <Box
           sx={{
-            my: 1,
+            my: 0.9,
             mx: 1.5,
             height: '1px',
-            bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(148, 163, 184, 0.16)',
+            bgcolor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.07)',
           }}
         />
 
@@ -467,109 +434,94 @@ export function ClusterSidebarNav({
           const isExpanded = Boolean(expandedGroups[group.id]);
 
           return (
-            <Box key={group.id} sx={{ mb: 0.5 }}>
-              {/* Group Accordion Header */}
+            <Box key={group.id} sx={{ mb: 0.4 }}>
               <Box
                 onClick={() => toggleGroup(group.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleGroup(group.id);
+                  }
+                }}
                 sx={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   px: 1.5,
-                  py: 0.5,
+                  py: 0.45,
                   mx: 1,
-                  borderRadius: 1.5,
+                  borderRadius: 1.25,
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  '&:hover': {
-                    bgcolor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.03)',
-                    '& .group-chevron': {
-                      color: isDark ? '#cbd5e1' : '#475569',
-                    },
-                    '& .group-label': {
-                      color: isDark ? '#e2e8f0' : '#334155',
+                  transition: `background-color 120ms ${EASE_OUT}`,
+                  '@media (hover: hover) and (pointer: fine)': {
+                    '&:hover': {
+                      bgcolor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.035)',
                     },
                   },
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box
-                    sx={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      bgcolor: group.accentColor,
-                      opacity: isExpanded ? 0.9 : 0.4,
-                      transition: 'opacity 0.2s ease',
-                    }}
-                  />
-                  <Typography
-                    className="group-label"
-                    sx={{
-                      fontSize: '0.66rem',
-                      fontWeight: 700,
-                      letterSpacing: '0.08em',
-                      textTransform: 'uppercase',
-                      color: isDark
-                        ? isExpanded ? '#cbd5e1' : '#64748b'
-                        : isExpanded ? '#475569' : '#94a3b8',
-                      transition: 'color 0.15s ease',
-                    }}
-                  >
-                    {group.label}
-                  </Typography>
-                </Box>
+                <Typography
+                  sx={{
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    letterSpacing: '0.01em',
+                    color: isDark
+                      ? isExpanded ? '#cbd5e1' : '#64748b'
+                      : isExpanded ? '#374151' : '#6b7280',
+                    transition: `color 120ms ${EASE_OUT}`,
+                  }}
+                >
+                  {group.label}
+                </Typography>
 
                 <ChevronRightRoundedIcon
-                  className="group-chevron"
                   sx={{
                     fontSize: 15,
-                    color: isDark ? 'rgba(148, 163, 184, 0.5)' : 'rgba(100, 116, 139, 0.5)',
+                    color: isDark ? 'rgba(139, 149, 167, 0.55)' : 'rgba(107, 114, 128, 0.6)',
                     transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s ease',
+                    transition: `transform 160ms ${EASE_OUT}, color 120ms ${EASE_OUT}`,
                   }}
                 />
               </Box>
 
-              {/* Group Items Container with Vertical Guide Rail */}
-              <Collapse in={isExpanded} timeout={180} unmountOnExit={false}>
+              <Collapse in={isExpanded} timeout={150} unmountOnExit={false}>
                 <Box
                   sx={{
                     display: 'flex',
                     flexDirection: 'column',
-                    ml: 2.2,
+                    ml: 2,
                     pl: 0.5,
-                    my: 0.25,
-                    borderLeft: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(148, 163, 184, 0.22)'}`,
+                    my: 0.2,
+                    borderLeft: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.09)'}`,
                   }}
                 >
-                  {group.items.map((item) => renderNavItem(item, true, group.accentColor))}
+                  {group.items.map((item) => renderNavItem(item, true))}
                 </Box>
               </Collapse>
             </Box>
           );
         })}
 
-        {/* Subtle Horizontal Divider */}
         <Box
           sx={{
-            my: 1,
+            my: 0.9,
             mx: 1.5,
             height: '1px',
-            bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(148, 163, 184, 0.16)',
+            bgcolor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.07)',
           }}
         />
 
         {/* Platform & Tools Section */}
         <Box sx={{ mb: 0.5, px: 0.5 }}>
-          <Box sx={{ px: 1.5, py: 0.4, mb: 0.2 }}>
+          <Box sx={{ px: 1.5, py: 0.4, mb: 0.1 }}>
             <Typography
               sx={{
-                fontSize: '0.66rem',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                color: isDark ? '#64748b' : '#94a3b8',
+                fontSize: '0.7rem',
+                fontWeight: 600,
+                letterSpacing: '0.01em',
+                color: isDark ? '#64748b' : '#6b7280',
               }}
             >
               Platform & Tools
@@ -590,7 +542,7 @@ export function ClusterSidebarNav({
             {
               tabIndex: 32,
               label: 'Security & CIS Audit',
-              icon: <SecurityRoundedIcon sx={{ fontSize: 16, color: activeTab === 32 ? '#f87171' : '#ef4444' }} />,
+              icon: <SecurityRoundedIcon sx={{ fontSize: 16 }} />,
               onClick: onOpenSecurityPosture ? onOpenSecurityPosture : () => onSelectTab(32),
             },
             false,
@@ -599,13 +551,12 @@ export function ClusterSidebarNav({
         </Box>
       </Box>
 
-      {/* Pinned Bottom Footer Tile: Settings & Preferences */}
+      {/* Pinned Bottom Footer: Settings */}
       <Box
         sx={{
-          p: 1.2,
-          borderTop: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(226, 232, 240, 0.85)'}`,
-          bgcolor: isDark ? 'rgba(11, 15, 25, 0.7)' : 'rgba(248, 250, 252, 0.8)',
-          backdropFilter: 'blur(12px)',
+          p: 1,
+          borderTop: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)'}`,
+          bgcolor: isDark ? '#0c0f14' : '#f9fafb',
         }}
       >
         <Box
@@ -613,71 +564,52 @@ export function ClusterSidebarNav({
             if (onOpenSettings) onOpenSettings();
             else onSelectTab(27);
           }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (onOpenSettings) onOpenSettings();
+              else onSelectTab(27);
+            }
+          }}
           sx={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             px: 1.25,
-            py: 0.75,
-            borderRadius: 2,
+            py: 0.65,
+            borderRadius: 1.5,
             cursor: 'pointer',
-            transition: 'all 0.16s ease',
+            transition: `background-color 120ms ${EASE_OUT}, color 120ms ${EASE_OUT}`,
             bgcolor: activeTab === 27
               ? isDark
-                ? 'rgba(56, 189, 248, 0.12)'
-                : 'rgba(2, 132, 199, 0.08)'
-              : isDark
-                ? 'rgba(255, 255, 255, 0.03)'
-                : 'rgba(255, 255, 255, 0.8)',
-            border: `1px solid ${
-              activeTab === 27
-                ? isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.2)'
-                : isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'
-            }`,
+                ? 'rgba(59, 130, 246, 0.12)'
+                : 'rgba(37, 99, 235, 0.08)'
+              : 'transparent',
             color: activeTab === 27
-              ? isDark ? '#ffffff' : '#0f172a'
-              : isDark ? 'rgba(226, 232, 240, 0.85)' : 'rgba(51, 65, 85, 0.9)',
-            boxShadow: isDark
-              ? '0 2px 4px rgba(0, 0, 0, 0.2)'
-              : '0 1px 3px rgba(0, 0, 0, 0.04)',
-            '&:hover': {
-              bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#ffffff',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
-              boxShadow: isDark
-                ? '0 4px 8px rgba(0, 0, 0, 0.3)'
-                : '0 2px 6px rgba(0, 0, 0, 0.06)',
-              '& .settings-gear-icon': {
-                transform: 'rotate(60deg)',
+              ? isDark ? '#eef1f6' : '#111827'
+              : isDark ? 'rgba(238, 241, 246, 0.78)' : '#374151',
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.04)',
+                color: isDark ? '#eef1f6' : '#111827',
               },
             },
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
-            <Box
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15 }}>
+            <SettingsRoundedIcon
               sx={{
-                width: 24,
-                height: 24,
-                borderRadius: 1.5,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                bgcolor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)',
-                color: isDark ? '#38bdf8' : '#0284c7',
+                fontSize: 16,
+                color: activeTab === 27 ? 'primary.main' : 'text.secondary',
               }}
-            >
-              <SettingsRoundedIcon
-                className="settings-gear-icon"
-                sx={{
-                  fontSize: 16,
-                  transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                }}
-              />
-            </Box>
+            />
             <Typography
               variant="body2"
               sx={{
-                fontSize: '0.82rem',
-                fontWeight: activeTab === 27 ? 700 : 600,
+                fontSize: '0.8125rem',
+                fontWeight: activeTab === 27 ? 600 : 500,
                 letterSpacing: '-0.01em',
               }}
             >
@@ -687,25 +619,21 @@ export function ClusterSidebarNav({
 
           {shortcutSettingsKey && (
             <Box
+              component="kbd"
               sx={{
-                px: 0.75,
+                px: 0.65,
                 py: 0.15,
                 borderRadius: 1,
-                bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
-                border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(15, 23, 42, 0.05)',
+                border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.1)'}`,
+                fontSize: '0.625rem',
+                fontFamily: MONO_FONT_FAMILY,
+                fontWeight: 500,
+                color: 'text.secondary',
+                lineHeight: 1.25,
               }}
             >
-              <Typography
-                sx={{
-                  fontSize: '0.62rem',
-                  fontFamily: 'monospace',
-                  fontWeight: 600,
-                  color: 'text.secondary',
-                  lineHeight: 1.3,
-                }}
-              >
-                {shortcutSettingsKey}
-              </Typography>
+              {shortcutSettingsKey}
             </Box>
           )}
         </Box>

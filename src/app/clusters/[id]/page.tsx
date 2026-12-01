@@ -71,10 +71,15 @@ import LockOpenIcon from '@mui/icons-material/LockOpenRounded';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServicesRounded';
 import DynamicFeedIcon from '@mui/icons-material/DynamicFeedRounded';
 import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
   useCluster,
+  useColorMode,
+  MONO_FONT_FAMILY,
+  EASE_OUT,
   useCurrentUser,
   logout,
   useDashboardData,
@@ -158,6 +163,7 @@ export default function ClusterDetailPage() {
   const router = useRouter();
   const muiTheme = useTheme();
   const isDark = muiTheme.palette.mode === 'dark';
+  const { toggleColorMode } = useColorMode();
 
   // Customizable keyboard shortcuts
   const { shortcuts } = useShortcuts();
@@ -1253,7 +1259,7 @@ spec:
     let targetNamespace = resource.namespace || (selectedNamespace !== 'all' ? selectedNamespace : 'default');
     let targetContainer = selectedContainer || (resource.containers && resource.containers.length > 0 ? resource.containers[0] : '');
 
-    if (activeTab === 14 || resource.kind === 'Node' || (!resource.namespace && resource.ip)) {
+    if (activeTab === 15 || resource.kind === 'Node' || (!resource.namespace && resource.ip)) {
       targetType = 'node';
       targetNamespace = 'default';
       targetContainer = '';
@@ -2708,38 +2714,40 @@ spec:
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden' }}>
       {/* Edge-to-Edge Top Console Header Bar */}
       <Box
+        component="header"
         sx={{
-          py: 1.25,
-          px: 3,
-          bgcolor: 'background.paper',
+          py: 1,
+          px: 2.5,
+          bgcolor: isDark ? '#0c0f14' : '#ffffff',
           borderBottom: '1px solid',
           borderColor: 'divider',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 2,
+          gap: 1.5,
           flexShrink: 0,
           zIndex: 10,
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
           <Tooltip title={sidebarVisible ? "Collapse Sidebar (Ctrl+B / ⌘B)" : "Expand Sidebar (Ctrl+B / ⌘B)"}>
             <IconButton
+              aria-label={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
               onClick={toggleSidebar}
               size="small"
               sx={{
                 border: '1px solid',
                 borderColor: 'divider',
-                borderRadius: 2,
-                p: 0.8,
+                borderRadius: 1.5,
+                p: 0.7,
                 bgcolor: !sidebarVisible
-                  ? (isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.12)')
-                  : 'action.hover',
+                  ? (isDark ? 'rgba(59, 130, 246, 0.14)' : 'rgba(37, 99, 235, 0.09)')
+                  : 'transparent',
                 color: !sidebarVisible ? 'primary.main' : 'text.secondary',
                 '&:hover': {
-                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                  color: 'primary.main',
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'text.primary',
                 },
               }}
             >
@@ -2751,50 +2759,65 @@ spec:
             sx={{
               display: 'flex',
               alignItems: 'center',
-              gap: 0.9,
-              px: 1.4,
-              py: 0.6,
-              borderRadius: 2,
-              bgcolor: 'action.hover',
+              gap: 1,
+              px: 1.25,
+              py: 0.45,
+              borderRadius: 1.5,
+              bgcolor: isDark ? '#101319' : '#f6f7f9',
               border: '1px solid',
               borderColor: 'divider',
             }}
           >
             <Box
               sx={{
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 borderRadius: '50%',
-                bgcolor: status === 'Healthy' ? '#10b981' : '#f59e0b',
-                boxShadow: status === 'Healthy' ? '0 0 8px #10b981' : '0 0 8px #f59e0b',
+                bgcolor: status === 'Healthy' ? 'success.main' : 'warning.main',
               }}
             />
-            <Typography variant="body2" sx={{ fontWeight: 750, color: 'text.primary', fontSize: '0.85rem' }}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                fontFamily: MONO_FONT_FAMILY,
+                color: 'text.primary',
+                fontSize: '0.8125rem',
+              }}
+            >
               {clusterMeta?.name || 'Kubernetes Cluster'}
             </Typography>
-            <Chip
-              label={status}
-              size="small"
-              color={status === 'Healthy' ? 'success' : 'warning'}
-              sx={{ fontWeight: 700, height: 18, fontSize: '0.62rem', borderRadius: 1 }}
-            />
+            <Typography
+              variant="caption"
+              sx={{
+                fontWeight: 600,
+                fontSize: '0.68rem',
+                px: 0.75,
+                py: 0.1,
+                borderRadius: 1,
+                bgcolor: status === 'Healthy'
+                  ? (isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(5, 150, 105, 0.1)')
+                  : (isDark ? 'rgba(217, 119, 6, 0.16)' : 'rgba(217, 119, 6, 0.1)'),
+                color: status === 'Healthy' ? 'success.main' : 'warning.main',
+              }}
+            >
+              {status}
+            </Typography>
             <Tooltip title="Disconnect this Kubernetes cluster from NextKube">
               <Button
-                variant="outlined"
+                variant="text"
                 color="error"
                 size="small"
-                startIcon={<LinkOffIcon sx={{ fontSize: '0.9rem !important' }} />}
+                startIcon={<LinkOffIcon sx={{ fontSize: '0.85rem !important' }} />}
                 onClick={handleDisconnectCluster}
                 sx={{
-                  fontWeight: 700,
-                  fontSize: '0.68rem',
+                  fontWeight: 500,
+                  fontSize: '0.72rem',
                   height: 22,
                   py: 0,
-                  px: 0.8,
+                  px: 0.75,
                   borderRadius: 1,
-                  textTransform: 'none',
-                  borderColor: 'rgba(239, 68, 68, 0.4)',
-                  '&:hover': { borderColor: 'error.main', bgcolor: 'rgba(239, 68, 68, 0.08)' },
+                  '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.08)' },
                 }}
               >
                 Disconnect
@@ -2803,7 +2826,7 @@ spec:
           </Box>
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, ml: 'auto' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, ml: 'auto' }}>
           {/* Namespace Dropdown Selector */}
           <FormControl size="small" sx={{ minWidth: 180 }}>
             <InputLabel id="namespace-select-label">Namespace</InputLabel>
@@ -2812,7 +2835,7 @@ spec:
               value={selectedNamespace}
               label="Namespace"
               onChange={(e) => handleNamespaceChange(e.target.value)}
-              sx={{ borderRadius: 2 }}
+              sx={{ borderRadius: 1.5, fontSize: '0.8125rem' }}
             >
               <MenuItem value="all">
                 <em>All Namespaces</em>
@@ -2825,19 +2848,20 @@ spec:
             </Select>
           </FormControl>
 
-          <Tooltip title="Clone Namespace & Export Multi-Doc YAML (Ephemeral Environments)">
+          <Tooltip title="Clone Namespace & Export Multi-Doc YAML">
             <IconButton
+              aria-label="Clone namespace and export YAML"
               onClick={() => setNamespaceClonerOpen(true)}
-              color="primary"
               size="small"
               sx={{
                 border: '1px solid',
                 borderColor: 'divider',
-                borderRadius: 2,
-                p: 0.8,
-                bgcolor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.06)',
+                borderRadius: 1.5,
+                p: 0.7,
+                color: 'text.secondary',
                 '&:hover': {
-                  bgcolor: isDark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(2, 132, 199, 0.12)',
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'primary.main',
                 },
               }}
             >
@@ -2845,8 +2869,44 @@ spec:
             </IconButton>
           </Tooltip>
 
+          <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
+            <IconButton
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleColorMode}
+              size="small"
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: 1.5,
+                p: 0.7,
+                color: 'text.secondary',
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'text.primary',
+                },
+              }}
+            >
+              {isDark ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+
           <Tooltip title="Refresh resources">
-            <IconButton onClick={handleRefreshAll} color="primary" size="small" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 0.8 }}>
+            <IconButton
+              aria-label="Refresh cluster resources"
+              onClick={handleRefreshAll}
+              size="small"
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: 1.5,
+                p: 0.7,
+                color: 'text.secondary',
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'primary.main',
+                },
+              }}
+            >
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -3000,31 +3060,46 @@ spec:
             </Paper>
           )}
           {activeTab !== 0 && activeTab !== 26 && activeTab < 27 && (
-            <Box sx={{ mb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', gap: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Box sx={{ mb: 1.75, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', gap: 1.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
                 <TextField
-                  placeholder="Search resources by name..."
+                  placeholder="Filter by name..."
                   size="small"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  sx={{ width: 280 }}
+                  sx={{
+                    width: 268,
+                    '& .MuiOutlinedInput-root': {
+                      borderRadius: 1.5,
+                      bgcolor: 'background.paper',
+                      fontSize: '0.8125rem',
+                    },
+                  }}
                   slotProps={{
                     input: {
-                      startAdornment: <SearchIcon sx={{ color: 'text.secondary', mr: 1, fontSize: 18 }} />,
+                      startAdornment: <SearchIcon sx={{ color: 'text.secondary', mr: 0.9, fontSize: 17 }} />,
                       endAdornment: (
                         <Tooltip title="Open Command Palette (Ctrl+K / ⌘K)">
-                          <Chip
-                            label="⌘K"
-                            size="small"
+                          <Box
+                            component="kbd"
                             onClick={() => setCommandPaletteOpen(true)}
                             sx={{
-                              height: 20,
-                              fontSize: '0.65rem',
-                              fontWeight: 700,
+                              px: 0.7,
+                              py: 0.15,
+                              borderRadius: 1,
+                              fontSize: '0.68rem',
+                              fontFamily: MONO_FONT_FAMILY,
+                              fontWeight: 500,
                               cursor: 'pointer',
-                              bgcolor: 'action.hover',
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              bgcolor: isDark ? 'rgba(255,255,255,0.04)' : '#f6f7f9',
+                              color: 'text.secondary',
+                              userSelect: 'none',
                             }}
-                          />
+                          >
+                            ⌘K
+                          </Box>
                         </Tooltip>
                       ),
                     }
@@ -3033,14 +3108,14 @@ spec:
 
                 {/* Quick Status Filter Pills for Tab 1 (Pods) */}
                 {activeTab === 1 && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65 }}>
                     <Chip
                       label={`All (${pods.length})`}
                       size="small"
                       variant={podStatusFilter === 'all' ? 'filled' : 'outlined'}
                       color={podStatusFilter === 'all' ? 'primary' : 'default'}
                       onClick={() => { setPodStatusFilter('all'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Running (${pods.filter((p) => p.status === 'Running' || p.status === 'Completed').length})`}
@@ -3048,7 +3123,7 @@ spec:
                       variant={podStatusFilter === 'running' ? 'filled' : 'outlined'}
                       color="success"
                       onClick={() => { setPodStatusFilter('running'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Pending (${pods.filter((p) => p.status === 'Pending').length})`}
@@ -3056,7 +3131,7 @@ spec:
                       variant={podStatusFilter === 'pending' ? 'filled' : 'outlined'}
                       color="warning"
                       onClick={() => { setPodStatusFilter('pending'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Issues (${pods.filter((p) => p.status !== 'Running' && p.status !== 'Completed' && p.status !== 'Pending').length})`}
@@ -3064,21 +3139,21 @@ spec:
                       variant={podStatusFilter === 'issues' ? 'filled' : 'outlined'}
                       color="error"
                       onClick={() => { setPodStatusFilter('issues'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                   </Box>
                 )}
 
                 {/* Quick Status Filter Pills for Tab 2 (Deployments) */}
                 {activeTab === 2 && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65 }}>
                     <Chip
                       label={`All (${deployments.length})`}
                       size="small"
                       variant={deploymentStatusFilter === 'all' ? 'filled' : 'outlined'}
                       color={deploymentStatusFilter === 'all' ? 'primary' : 'default'}
                       onClick={() => { setDeploymentStatusFilter('all'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Healthy (${deployments.filter((d) => d.readyReplicas === d.replicas && d.replicas > 0).length})`}
@@ -3086,7 +3161,7 @@ spec:
                       variant={deploymentStatusFilter === 'healthy' ? 'filled' : 'outlined'}
                       color="success"
                       onClick={() => { setDeploymentStatusFilter('healthy'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Degraded (${deployments.filter((d) => d.readyReplicas !== d.replicas || d.replicas === 0).length})`}
@@ -3094,21 +3169,21 @@ spec:
                       variant={deploymentStatusFilter === 'degraded' ? 'filled' : 'outlined'}
                       color="warning"
                       onClick={() => { setDeploymentStatusFilter('degraded'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                   </Box>
                 )}
 
                 {/* Quick Status Filter Pills for Tab 15 (Nodes) */}
                 {activeTab === 15 && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65 }}>
                     <Chip
                       label={`All (${nodes.length})`}
                       size="small"
                       variant={nodeStatusFilter === 'all' ? 'filled' : 'outlined'}
                       color={nodeStatusFilter === 'all' ? 'primary' : 'default'}
                       onClick={() => { setNodeStatusFilter('all'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`Ready (${nodes.filter((n) => n.status === 'Ready' && !n.unschedulable).length})`}
@@ -3116,7 +3191,7 @@ spec:
                       variant={nodeStatusFilter === 'ready' ? 'filled' : 'outlined'}
                       color="success"
                       onClick={() => { setNodeStatusFilter('ready'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                     <Chip
                       label={`NotReady / Cordoned (${nodes.filter((n) => n.status !== 'Ready' || n.unschedulable).length})`}
@@ -3124,14 +3199,14 @@ spec:
                       variant={nodeStatusFilter === 'notready' ? 'filled' : 'outlined'}
                       color="error"
                       onClick={() => { setNodeStatusFilter('notready'); setPage(0); }}
-                      sx={{ fontWeight: 700, cursor: 'pointer', height: 26, fontSize: '0.72rem' }}
+                      sx={{ fontWeight: 500, cursor: 'pointer', height: 26, fontSize: '0.73rem', fontFamily: MONO_FONT_FAMILY }}
                     />
                   </Box>
                 )}
               </Box>
 
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                Showing {getActiveTabFilteredResources().length} resources
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>
+                {getActiveTabFilteredResources().length} resources
               </Typography>
             </Box>
           )}
@@ -3283,47 +3358,45 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredPods).map((pod) => (
-                      <TableRow key={pod.name} hover>
+                      <TableRow key={`${pod.namespace}-${pod.name}`} hover>
                         <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                           <Checkbox checked={isRowSelected(pod)} onChange={() => handleToggleRowSelect(pod)} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{pod.name}</TableCell>
-                        <TableCell><Chip label={pod.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
-                        <TableCell sx={{ fontWeight: 650, color: 'text.secondary', fontSize: '0.8rem' }}>{pod.ready || '1/1'}</TableCell>
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{pod.name}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pod.namespace}</TableCell>
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', fontSize: '0.78rem' }}>{pod.ready || '1/1'}</TableCell>
                         <TableCell>
-                          <Tooltip title={pod.status !== 'Running' && pod.status !== 'Completed' ? 'Click for AI Root-Cause Diagnosis' : ''}>
+                          <Tooltip title={pod.status !== 'Running' && pod.status !== 'Completed' ? 'Click for root-cause diagnosis' : ''}>
                             <Chip
                               label={pod.status}
                               size="small"
                               color={pod.status === 'Running' ? 'success' : pod.status === 'Pending' ? 'warning' : 'error'}
                               onClick={pod.status !== 'Running' && pod.status !== 'Completed' ? () => setDiagnosticPod({ name: pod.name, namespace: pod.namespace || selectedNamespace || 'default' }) : undefined}
                               sx={{
-                                fontSize: '0.65rem',
-                                fontWeight: 700,
+                                fontSize: '0.68rem',
+                                fontWeight: 600,
+                                height: 21,
                                 borderRadius: 1,
                                 cursor: pod.status !== 'Running' && pod.status !== 'Completed' ? 'pointer' : 'default',
                               }}
                             />
                           </Tooltip>
                         </TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>
+                        <TableCell sx={{ fontSize: '0.74rem', fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
                           {pod.cpuUsage || pod.memoryUsage ? (
-                            <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
-                              {pod.cpuUsage && (
-                                <Chip label={`CPU: ${pod.cpuUsage}`} size="small" variant="outlined" sx={{ fontSize: '0.62rem', height: 18 }} />
-                              )}
-                              {pod.memoryUsage && (
-                                <Chip label={`Mem: ${pod.memoryUsage}`} size="small" variant="outlined" sx={{ fontSize: '0.62rem', height: 18 }} />
-                              )}
+                            <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                              {pod.cpuUsage && <span>{pod.cpuUsage}</span>}
+                              {pod.cpuUsage && pod.memoryUsage && <span style={{ opacity: 0.4 }}>/</span>}
+                              {pod.memoryUsage && <span>{pod.memoryUsage}</span>}
                             </Box>
                           ) : (
-                            <Typography variant="caption" color="text.secondary">-</Typography>
+                            '—'
                           )}
                         </TableCell>
-                        <TableCell sx={{ color: pod.restarts > 0 ? 'warning.main' : 'inherit', fontWeight: pod.restarts > 0 ? 700 : 'inherit' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: pod.restarts > 0 ? 'warning.main' : 'text.secondary', fontWeight: pod.restarts > 0 ? 600 : 400 }}>
                           {pod.restarts}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'text.secondary', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {pod.node ? (
                             <Tooltip title={`Node: ${pod.node} (Click to copy)`}>
                               <Box
@@ -3345,22 +3418,22 @@ spec:
                               </Box>
                             </Tooltip>
                           ) : (
-                            '-'
+                            '—'
                           )}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'text.secondary' }}>
-                          {pod.ip || '-'}
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>
+                          {pod.ip || '—'}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {pod.image ? (
                             <Tooltip title={pod.image}>
                               <span>{pod.image}</span>
                             </Tooltip>
                           ) : (
-                            '-'
+                            '—'
                           )}
                         </TableCell>
-                        <TableCell>{pod.age}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{pod.age}</TableCell>
                         {renderRowActionCell(pod, 1)}
                       </TableRow>
                     ))}
@@ -3433,19 +3506,19 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate(filteredDeployments).map((dep) => (
-                      <TableRow key={dep.name} hover>
+                      <TableRow key={`${dep.namespace}-${dep.name}`} hover>
                         <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                           <Checkbox checked={isRowSelected(dep)} onChange={() => handleToggleRowSelect(dep)} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700 }}>{dep.name}</TableCell>
-                        <TableCell><Chip label={dep.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: dep.readyReplicas === dep.replicas ? 'success.main' : 'warning.main' }}>
-                          {dep.readyReplicas} / {dep.replicas}
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{dep.name}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{dep.namespace}</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: dep.readyReplicas === dep.replicas ? 'success.main' : 'warning.main' }}>
+                          {dep.readyReplicas}/{dep.replicas}
                         </TableCell>
-                        <TableCell>{dep.replicas}</TableCell>
-                        <TableCell>{dep.updatedReplicas}</TableCell>
-                        <TableCell>{dep.availableReplicas}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.replicas}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.updatedReplicas}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{dep.availableReplicas}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {dep.image ? (
                             <Tooltip title={dep.image}>
                               <span>{dep.image}</span>
@@ -5954,12 +6027,13 @@ spec:
                         onClick={() => setSelectedRolloutRevision(rev.revision)}
                         sx={{
                           p: 1.5,
-                          borderRadius: 2,
-                          bgcolor: isSelected ? 'rgba(56,189,248,0.1)' : '#0f1422',
-                          border: isSelected ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.06)',
+                          borderRadius: 1.5,
+                          bgcolor: isSelected ? (isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(37, 99, 235, 0.08)') : 'background.default',
+                          border: isSelected ? '1px solid' : '1px solid',
+                          borderColor: isSelected ? 'primary.main' : 'divider',
                           cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' },
+                          transition: `background-color 140ms ${EASE_OUT}, border-color 140ms ${EASE_OUT}`,
+                          '&:hover': { bgcolor: 'action.hover' },
                         }}
                       >
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>

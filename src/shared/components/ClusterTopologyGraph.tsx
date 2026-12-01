@@ -1028,7 +1028,7 @@ export default function ClusterTopologyGraph({
                     : 'rgba(0,0,0,0.06)'
                   : 'transparent',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
+                transition: 'opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
               }}
             />
           );
@@ -1335,7 +1335,7 @@ export default function ClusterTopologyGraph({
                   pointerEvents: 'auto',
                   opacity: !matchesSearch ? 0.2 : isHighlighted ? 1 : 0.25,
                   transform: isHovered || isSelected ? 'scale(1.03)' : 'scale(1)',
-                  transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
+                  transition: 'transform 160ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms cubic-bezier(0.23, 1, 0.32, 1)',
                   zIndex: isSelected ? 30 : isHovered ? 25 : 15,
                 }}
                 className="interactive-node-element"

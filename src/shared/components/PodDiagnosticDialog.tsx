@@ -453,7 +453,7 @@ export function PodDiagnosticDialog({
             </Button>
           )}
           <Button size="small" variant="contained" onClick={onClose}>
-            Done
+            Close Diagnosis
           </Button>
         </Box>
       </DialogActions>

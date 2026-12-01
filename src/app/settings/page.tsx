@@ -525,30 +525,29 @@ export default function SettingsPage() {
                       onClick={() => setColorMode('dark')}
                       sx={{
                         p: 2.5,
-                        borderRadius: 2.5,
+                        borderRadius: 2,
                         cursor: 'pointer',
-                        border: '2px solid',
-                        borderColor: mode === 'dark' ? '#38bdf8' : 'divider',
-                        bgcolor: '#0f172a',
-                        color: '#f8fafc',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                        transition: 'all 0.2s ease',
-                        '&:hover': { borderColor: '#38bdf8', transform: 'translateY(-2px)' },
+                        border: '1.5px solid',
+                        borderColor: mode === 'dark' ? 'primary.main' : 'divider',
+                        bgcolor: '#0c0f14',
+                        color: '#eef1f6',
+                        transition: 'border-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
+                        '&:hover': { borderColor: 'primary.main' },
                       }}
                     >
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <DarkModeIcon sx={{ color: '#38bdf8', fontSize: 22 }} />
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#f8fafc' }}>
+                          <DarkModeIcon sx={{ color: '#3b82f6', fontSize: 20 }} />
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#eef1f6' }}>
                             Dark Mode
                           </Typography>
                         </Box>
-                        {mode === 'dark' && <CheckCircleIcon sx={{ color: '#38bdf8', fontSize: 20 }} />}
+                        {mode === 'dark' && <CheckCircleIcon sx={{ color: '#3b82f6', fontSize: 19 }} />}
                       </Box>
-                      <Typography variant="body2" sx={{ color: '#94a3b8', fontSize: '0.78rem', mb: 2 }}>
-                        Deep obsidian dashboard aesthetic designed to reduce eye strain in 24/7 mission control rooms.
+                      <Typography variant="body2" sx={{ color: '#8b95a7', fontSize: '0.78rem', mb: 2 }}>
+                        Obsidian slate aesthetic engineered for low glare and long terminal sessions.
                       </Typography>
-                      <Box sx={{ height: 16, borderRadius: 1, bgcolor: '#1e293b', border: '1px solid #334155' }} />
+                      <Box sx={{ height: 14, borderRadius: 1, bgcolor: '#161a22', border: '1px solid rgba(255,255,255,0.08)' }} />
                     </Box>
 
                     {/* Light Mode Card */}
@@ -556,30 +555,29 @@ export default function SettingsPage() {
                       onClick={() => setColorMode('light')}
                       sx={{
                         p: 2.5,
-                        borderRadius: 2.5,
+                        borderRadius: 2,
                         cursor: 'pointer',
-                        border: '2px solid',
-                        borderColor: mode === 'light' ? '#0284c7' : 'divider',
+                        border: '1.5px solid',
+                        borderColor: mode === 'light' ? 'primary.main' : 'divider',
                         bgcolor: '#ffffff',
-                        color: '#0f172a',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-                        transition: 'all 0.2s ease',
-                        '&:hover': { borderColor: '#0284c7', transform: 'translateY(-2px)' },
+                        color: '#111827',
+                        transition: 'border-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
+                        '&:hover': { borderColor: 'primary.main' },
                       }}
                     >
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <LightModeIcon sx={{ color: '#0284c7', fontSize: 22 }} />
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0f172a' }}>
+                          <LightModeIcon sx={{ color: '#2563eb', fontSize: 20 }} />
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#111827' }}>
                             Light Mode
                           </Typography>
                         </Box>
-                        {mode === 'light' && <CheckCircleIcon sx={{ color: '#0284c7', fontSize: 20 }} />}
+                        {mode === 'light' && <CheckCircleIcon sx={{ color: '#2563eb', fontSize: 19 }} />}
                       </Box>
-                      <Typography variant="body2" sx={{ color: '#64748b', fontSize: '0.78rem', mb: 2 }}>
-                        High-contrast crisp white theme optimized for daylight readability and office monitors.
+                      <Typography variant="body2" sx={{ color: '#4b5563', fontSize: '0.78rem', mb: 2 }}>
+                        Clean drafting paper surface designed for bright daylight workspaces.
                       </Typography>
-                      <Box sx={{ height: 16, borderRadius: 1, bgcolor: '#f1f5f9', border: '1px solid #e2e8f0' }} />
+                      <Box sx={{ height: 14, borderRadius: 1, bgcolor: '#eef1f4', border: '1px solid rgba(15,23,42,0.09)' }} />
                     </Box>
                   </Box>
                 </Paper>

@@ -26,22 +26,20 @@ export default function ThemeRegistry({ children }: { children: React.ReactNode 
   // so there is no visual flash even if a user later switches to dark.
   const [mode, setMode] = useState<'light' | 'dark'>('light');
 
-  const applyDomTheme = (themeMode: 'light' | 'dark') => {
+  const applyDomTheme = React.useCallback((themeMode: 'light' | 'dark') => {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', themeMode);
       if (themeMode === 'light') {
-        document.documentElement.style.backgroundColor = '#f8fafc';
-        document.documentElement.style.color = '#0f172a';
+        document.documentElement.style.backgroundColor = '#f6f7f9';
+        document.documentElement.style.color = '#111827';
       } else {
-        document.documentElement.style.backgroundColor = '#0b0f19';
-        document.documentElement.style.color = '#f8fafc';
+        document.documentElement.style.backgroundColor = '#0a0c10';
+        document.documentElement.style.color = '#eef1f6';
       }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    // Read the correct theme from localStorage after hydration.
-    // Default is 'dark' or 'light'
     const saved = localStorage.getItem('ykp-theme-mode') as 'light' | 'dark' | null;
     const resolvedMode = saved === 'light' ? 'light' : 'dark';
     setMode(resolvedMode);
@@ -56,24 +54,35 @@ export default function ThemeRegistry({ children }: { children: React.ReactNode 
     };
     window.addEventListener('storage', handleStorageSync);
     return () => window.removeEventListener('storage', handleStorageSync);
-  }, []);
+  }, [applyDomTheme]);
 
-  const setColorMode = (newMode: 'light' | 'dark') => {
-    setMode(newMode);
-    localStorage.setItem('ykp-theme-mode', newMode);
-    applyDomTheme(newMode);
-  };
+  const setColorMode = React.useCallback(
+    (newMode: 'light' | 'dark') => {
+      setMode(newMode);
+      localStorage.setItem('ykp-theme-mode', newMode);
+      applyDomTheme(newMode);
+    },
+    [applyDomTheme]
+  );
 
-  const toggleColorMode = () => {
-    const nextMode = mode === 'light' ? 'dark' : 'light';
-    setColorMode(nextMode);
-  };
+  const toggleColorMode = React.useCallback(() => {
+    setMode((prev) => {
+      const nextMode = prev === 'light' ? 'dark' : 'light';
+      localStorage.setItem('ykp-theme-mode', nextMode);
+      applyDomTheme(nextMode);
+      return nextMode;
+    });
+  }, [applyDomTheme]);
 
   const theme = React.useMemo(() => getTheme(mode), [mode]);
+  const colorModeValue = React.useMemo(
+    () => ({ mode, toggleColorMode, setColorMode }),
+    [mode, toggleColorMode, setColorMode]
+  );
 
   return (
     <AppRouterCacheProvider options={{ enableCssLayer: true }}>
-      <ColorModeContext.Provider value={{ mode, toggleColorMode, setColorMode }}>
+      <ColorModeContext.Provider value={colorModeValue}>
         <ThemeProvider theme={theme}>
           <CssBaseline />
           {children}

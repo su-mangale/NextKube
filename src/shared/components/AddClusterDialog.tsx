@@ -323,7 +323,7 @@ export function AddClusterDialog({ open, onClose, onClusterAdded }: AddClusterDi
               justifyContent: 'center',
               flexDirection: 'column',
               cursor: 'pointer',
-              transition: 'all 0.2s',
+              transition: 'border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
               '&:hover': {
                 borderColor: isDark ? '#38bdf8' : '#0284c7',
                 bgcolor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)',

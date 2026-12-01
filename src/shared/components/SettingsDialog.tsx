@@ -344,11 +344,11 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                   <Card
                     variant="outlined"
                     sx={{
-                      borderRadius: 2.5,
-                      border: '2px solid',
-                      borderColor: mode === 'light' ? (isDark ? '#38bdf8' : '#0284c7') : (isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0'),
-                      bgcolor: mode === 'light' ? (isDark ? 'rgba(56, 189, 248, 0.08)' : '#f0f9ff') : (isDark ? '#0d1117' : '#f8fafc'),
-                      transition: 'all 0.2s ease',
+                      borderRadius: 2,
+                      border: '1.5px solid',
+                      borderColor: mode === 'light' ? 'primary.main' : 'divider',
+                      bgcolor: mode === 'light' ? (isDark ? 'rgba(59, 130, 246, 0.1)' : 'rgba(37, 99, 235, 0.05)') : 'background.default',
+                      transition: 'border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1)',
                       position: 'relative',
                     }}
                   >
@@ -357,24 +357,24 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
                           <Box
                             sx={{
-                              p: 0.8,
+                              p: 0.75,
                               borderRadius: 1.5,
-                              bgcolor: 'rgba(202, 138, 4, 0.12)',
-                              color: '#ca8a04',
+                              bgcolor: 'rgba(217, 119, 6, 0.12)',
+                              color: '#d97706',
                             }}
                           >
-                            <LightModeRoundedIcon sx={{ fontSize: 22 }} />
+                            <LightModeRoundedIcon sx={{ fontSize: 20 }} />
                           </Box>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600, color: isDark ? '#eef1f6' : '#111827' }}>
                             Light Mode
                           </Typography>
                         </Box>
                         {mode === 'light' && (
-                          <CheckCircleRoundedIcon sx={{ color: '#0284c7', fontSize: 22 }} />
+                          <CheckCircleRoundedIcon sx={{ color: 'primary.main', fontSize: 20 }} />
                         )}
                       </Box>
-                      <Typography variant="body2" sx={{ color: '#64748b', fontSize: '0.8rem', lineHeight: 1.4 }}>
-                        Crisp, clean high-contrast presentation designed for bright daylight and standard office workspaces.
+                      <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.8rem', lineHeight: 1.45 }}>
+                        Clean drafting paper surface designed for bright daylight workspaces.
                       </Typography>
                     </CardActionArea>
                   </Card>
@@ -383,11 +383,11 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                   <Card
                     variant="outlined"
                     sx={{
-                      borderRadius: 2.5,
-                      border: '2px solid',
-                      borderColor: mode === 'dark' ? '#38bdf8' : (isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0'),
-                      bgcolor: mode === 'dark' ? (isDark ? 'rgba(56, 189, 248, 0.08)' : '#0f172a') : (isDark ? '#0d1117' : '#f8fafc'),
-                      transition: 'all 0.2s ease',
+                      borderRadius: 2,
+                      border: '1.5px solid',
+                      borderColor: mode === 'dark' ? 'primary.main' : 'divider',
+                      bgcolor: mode === 'dark' ? 'rgba(59, 130, 246, 0.1)' : 'background.default',
+                      transition: 'border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1)',
                       position: 'relative',
                     }}
                   >
@@ -396,24 +396,24 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
                           <Box
                             sx={{
-                              p: 0.8,
+                              p: 0.75,
                               borderRadius: 1.5,
-                              bgcolor: 'rgba(56, 189, 248, 0.12)',
-                              color: '#38bdf8',
+                              bgcolor: 'rgba(59, 130, 246, 0.14)',
+                              color: '#3b82f6',
                             }}
                           >
-                            <DarkModeRoundedIcon sx={{ fontSize: 22 }} />
+                            <DarkModeRoundedIcon sx={{ fontSize: 20 }} />
                           </Box>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 800, color: isDark ? '#f8fafc' : '#ffffff' }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'text.primary' }}>
                             Dark Mode
                           </Typography>
                         </Box>
                         {mode === 'dark' && (
-                          <CheckCircleRoundedIcon sx={{ color: '#38bdf8', fontSize: 22 }} />
+                          <CheckCircleRoundedIcon sx={{ color: 'primary.main', fontSize: 20 }} />
                         )}
                       </Box>
-                      <Typography variant="body2" sx={{ color: isDark ? '#94a3b8' : '#cbd5e1', fontSize: '0.8rem', lineHeight: 1.4 }}>
-                        Deep slate aesthetic engineered for low-light environments, reduced glare, and terminal workflows.
+                      <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.8rem', lineHeight: 1.45 }}>
+                        Obsidian slate aesthetic engineered for low glare and long terminal sessions.
                       </Typography>
                     </CardActionArea>
                   </Card>
@@ -596,13 +596,13 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
               variant="contained"
               color="primary"
               sx={{
-                fontWeight: 700,
+                fontWeight: 600,
                 textTransform: 'none',
-                borderRadius: 2,
+                borderRadius: 1.5,
                 px: 3,
               }}
             >
-              Done
+              Close Settings
             </Button>
           </DialogActions>
         )}

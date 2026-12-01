@@ -23,6 +23,7 @@ import AltRouteRoundedIcon from '@mui/icons-material/AltRouteRounded';
 import CompareArrowsRoundedIcon from '@mui/icons-material/CompareArrowsRounded';
 import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded';
 import { useShortcuts } from '../utils/shortcuts';
+import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
 
 export interface ExecSessionItem {
   id: string;
@@ -51,15 +52,148 @@ export interface ActionDockProps {
   onSwitchCluster?: () => void;
   onOpenSettings?: () => void;
   onLogout: () => void;
-  // Multi-session Exec Support
   execSessions?: ExecSessionItem[];
   onToggleSession?: (sessionId: string) => void;
   onCloseSession?: (sessionId: string) => void;
-  // Single Exec Fallback
   hasActiveExec?: boolean;
   isExecMinimized?: boolean;
   onToggleExec?: () => void;
   execResourceName?: string;
+}
+
+interface RailButtonProps {
+  title: string;
+  ariaLabel: string;
+  onClick?: () => void;
+  icon: React.ReactNode;
+  active?: boolean;
+  connected?: boolean;
+  destructive?: boolean;
+  badge?: number | string;
+}
+
+function DockRailButton({
+  title,
+  ariaLabel,
+  onClick,
+  icon,
+  active = false,
+  connected = false,
+  destructive = false,
+  badge,
+}: RailButtonProps) {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+
+  return (
+    <Tooltip title={title} placement="left" arrow enterDelay={250}>
+      <Box sx={{ position: 'relative' }}>
+        <IconButton
+          aria-label={ariaLabel}
+          onClick={onClick}
+          sx={{
+            width: 36,
+            height: 36,
+            borderRadius: 1.75,
+            color: active
+              ? 'primary.main'
+              : connected
+                ? 'success.main'
+                : destructive
+                  ? isDark
+                    ? '#f87171'
+                    : '#dc2626'
+                  : 'text.secondary',
+            bgcolor: active
+              ? isDark
+                ? 'rgba(59, 130, 246, 0.14)'
+                : 'rgba(37, 99, 235, 0.1)'
+              : connected
+                ? isDark
+                  ? 'rgba(16, 185, 129, 0.12)'
+                  : 'rgba(5, 150, 105, 0.08)'
+                : 'transparent',
+            border: '1px solid',
+            borderColor: active
+              ? isDark
+                ? 'rgba(59, 130, 246, 0.35)'
+                : 'rgba(37, 99, 235, 0.25)'
+              : 'transparent',
+            transition: `background-color 140ms ${EASE_OUT}, color 140ms ${EASE_OUT}, border-color 140ms ${EASE_OUT}, transform 120ms ${EASE_OUT}`,
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {
+                bgcolor: destructive
+                  ? isDark
+                    ? 'rgba(239, 68, 68, 0.12)'
+                    : 'rgba(220, 38, 38, 0.08)'
+                  : active
+                    ? isDark
+                      ? 'rgba(59, 130, 246, 0.2)'
+                      : 'rgba(37, 99, 235, 0.14)'
+                    : isDark
+                      ? 'rgba(255, 255, 255, 0.06)'
+                      : 'rgba(15, 23, 42, 0.05)',
+                color: destructive
+                  ? 'error.main'
+                  : active
+                    ? 'primary.main'
+                    : 'text.primary',
+              },
+            },
+            '&:active': {
+              transform: 'scale(0.95)',
+            },
+          }}
+        >
+          {icon}
+        </IconButton>
+
+        {(active || connected) && (
+          <Box
+            sx={{
+              position: 'absolute',
+              left: -5,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: 3,
+              height: active ? 16 : 8,
+              borderRadius: 1.5,
+              bgcolor: active ? 'primary.main' : 'success.main',
+              transition: `height 160ms ${EASE_OUT}, background-color 160ms ${EASE_OUT}`,
+            }}
+          />
+        )}
+
+        {badge !== undefined && badge !== 0 && badge !== '' && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: -2,
+              right: -2,
+              bgcolor: 'primary.main',
+              color: '#ffffff',
+              fontSize: '0.6rem',
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              fontWeight: 600,
+              borderRadius: '999px',
+              minWidth: 15,
+              height: 15,
+              px: 0.35,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '1.5px solid',
+              borderColor: 'background.paper',
+              pointerEvents: 'none',
+            }}
+          >
+            {badge}
+          </Box>
+        )}
+      </Box>
+    </Tooltip>
+  );
 }
 
 export function ActionDock({
@@ -93,7 +227,6 @@ export function ActionDock({
 
   const [isDockVisible, setIsDockVisible] = useState<boolean>(true);
 
-  // Sync dock visibility with localStorage and global events
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('nextkube-dock-visible');
@@ -129,11 +262,13 @@ export function ActionDock({
     }
   };
 
-  // If dock is hidden, show sleek edge tab
   if (!isDockVisible) {
     return (
-      <Tooltip title="Show Action Dock" placement="left" arrow>
+      <Tooltip title="Show Quick Rail" placement="left" arrow>
         <Box
+          component="button"
+          type="button"
+          aria-label="Show Quick Rail"
           onClick={handleShowDock}
           sx={{
             position: 'fixed',
@@ -141,44 +276,43 @@ export function ActionDock({
             top: '50%',
             transform: 'translateY(-50%)',
             zIndex: 1350,
-            width: 24,
-            height: 64,
-            borderTopLeftRadius: 16,
-            borderBottomLeftRadius: 16,
-            background: isDark
-              ? 'linear-gradient(135deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.6) 100%)'
-              : 'linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(240, 246, 255, 0.6) 100%)',
-            backdropFilter: 'blur(32px) saturate(200%)',
-            WebkitBackdropFilter: 'blur(32px) saturate(200%)',
+            width: 22,
+            height: 56,
+            p: 0,
+            borderTopLeftRadius: 8,
+            borderBottomLeftRadius: 8,
+            bgcolor: isDark ? '#101319' : '#ffffff',
             border: '1px solid',
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.75)',
+            borderColor: 'divider',
             borderRight: 'none',
-            boxShadow: isDark
-              ? 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.2), 0 10px 24px rgba(0, 0, 0, 0.5)'
-              : 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.9), 0 8px 20px rgba(15, 23, 42, 0.12)',
+            boxShadow: isDark ? '0 8px 20px rgba(0, 0, 0, 0.45)' : '0 4px 12px rgba(15, 23, 42, 0.08)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-            color: isDark ? '#94a3b8' : '#64748b',
-            transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
-            '&:hover': {
-              width: 30,
-              color: isDark ? '#38bdf8' : '#0284c7',
+            color: 'text.secondary',
+            transition: `transform 150ms ${EASE_OUT}, color 140ms ${EASE_OUT}`,
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {
+                transform: 'translateY(-50%) translateX(-2px)',
+                color: 'primary.main',
+              },
             },
           }}
         >
-          <ChevronLeftRoundedIcon sx={{ fontSize: 18 }} />
+          <ChevronLeftRoundedIcon sx={{ fontSize: 16 }} />
           {(isConsoleOpen || isConsoleConnected || (execSessions && execSessions.length > 0) || hasActiveExec) && (
             <Box
               sx={{
-                width: 5,
-                height: 5,
+                width: 4,
+                height: 4,
                 borderRadius: '50%',
-                bgcolor: (isConsoleOpen || (execSessions && execSessions.some((s) => !s.minimized)) || hasActiveExec) ? '#38bdf8' : '#22c55e',
-                boxShadow: '0 0 6px currentColor',
-                mt: 0.5,
+                bgcolor:
+                  isConsoleOpen || (execSessions && execSessions.some((s) => !s.minimized)) || hasActiveExec
+                    ? 'primary.main'
+                    : 'success.main',
+                mt: 0.4,
               }}
             />
           )}
@@ -187,21 +321,17 @@ export function ActionDock({
     );
   }
 
-  // Expanded Liquid Glassmorphic Action Dock
   return (
     <Box
+      component="aside"
+      aria-label="Quick actions"
       sx={{
         position: 'fixed',
-        right: { xs: 10, sm: 16 },
+        right: { xs: 8, sm: 12 },
         top: '50%',
         transform: 'translateY(-50%)',
         zIndex: 1400,
         pointerEvents: 'auto',
-        animation: 'dockSlideIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-        '@keyframes dockSlideIn': {
-          '0%': { opacity: 0, transform: 'translateY(-50%) translateX(20px)' },
-          '100%': { opacity: 1, transform: 'translateY(-50%) translateX(0)' },
-        },
       }}
     >
       <Box
@@ -209,620 +339,174 @@ export function ActionDock({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 1.25,
-          py: 1.4,
-          px: 1,
-          borderRadius: '30px',
-          background: isDark
-            ? 'linear-gradient(135deg, rgba(30, 41, 59, 0.55) 0%, rgba(15, 23, 42, 0.45) 100%)'
-            : 'linear-gradient(135deg, rgba(255, 255, 255, 0.72) 0%, rgba(245, 247, 250, 0.52) 100%)',
-          backdropFilter: 'blur(36px) saturate(210%)',
-          WebkitBackdropFilter: 'blur(36px) saturate(210%)',
+          gap: 0.65,
+          p: 0.65,
+          borderRadius: 2.5,
+          bgcolor: isDark ? '#101319' : '#ffffff',
           border: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.85)',
+          borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.1)',
           boxShadow: isDark
-            ? 'inset 0 1px 2px 0 rgba(255, 255, 255, 0.22), 0 20px 48px -8px rgba(0, 0, 0, 0.75)'
-            : 'inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.95), 0 18px 40px -8px rgba(15, 23, 42, 0.14)',
-          transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-          '&:hover': {
-            boxShadow: isDark
-              ? 'inset 0 1px 2px 0 rgba(255, 255, 255, 0.3), 0 24px 56px -6px rgba(0, 0, 0, 0.85)'
-              : 'inset 0 1.5px 2px 0 rgba(255, 255, 255, 1), 0 22px 48px -6px rgba(15, 23, 42, 0.18)',
-          },
+            ? '0 12px 32px rgba(0, 0, 0, 0.55)'
+            : '0 8px 24px rgba(15, 23, 42, 0.08)',
         }}
       >
-        {/* 1. KubeConsole Interactive Shell */}
-        <Tooltip
+        <DockRailButton
           title={
             isConsoleConnected
               ? isConsoleMinimized
-                ? `KubeConsole • Minimized · Click to restore (${getShortcutKey('console') || 'Ctrl+\\'})`
-                : `KubeConsole • Active · Click to minimize (${getShortcutKey('console') || 'Ctrl+\\'})`
-              : `KubeConsole • Interactive Cluster Shell (${getShortcutKey('console') || 'Ctrl+\\'})`
+                ? `KubeConsole (minimized) — click to restore (${getShortcutKey('console') || 'Ctrl+\\'})`
+                : `KubeConsole (active) — click to minimize (${getShortcutKey('console') || 'Ctrl+\\'})`
+              : `KubeConsole Shell (${getShortcutKey('console') || 'Ctrl+\\'})`
           }
-          placement="left"
-          arrow
-        >
-          <Box sx={{ position: 'relative' }}>
-            <IconButton
-              onClick={onToggleConsole}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark
-                  ? isConsoleOpen
-                    ? 'rgba(56, 189, 248, 0.25)'
-                    : isConsoleConnected
-                      ? 'rgba(34, 197, 94, 0.18)'
-                      : 'rgba(56, 189, 248, 0.15)'
-                  : isConsoleOpen
-                    ? 'rgba(2, 132, 199, 0.2)'
-                    : isConsoleConnected
-                      ? 'rgba(22, 163, 74, 0.15)'
-                      : 'rgba(2, 132, 199, 0.12)',
-                color: isDark
-                  ? isConsoleConnected && isConsoleMinimized
-                    ? '#4ade80'
-                    : '#38bdf8'
-                  : isConsoleConnected && isConsoleMinimized
-                    ? '#16a34a'
-                    : '#0284c7',
-                border: '1px solid',
-                borderColor: isDark
-                  ? isConsoleConnected && isConsoleMinimized
-                    ? 'rgba(74, 222, 128, 0.4)'
-                    : 'rgba(56, 189, 248, 0.28)'
-                  : isConsoleConnected && isConsoleMinimized
-                    ? 'rgba(22, 163, 74, 0.35)'
-                    : 'rgba(2, 132, 199, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.2)',
-                  borderColor: isDark ? '#38bdf8' : '#0284c7',
-                  boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <TerminalRoundedIcon sx={{ fontSize: 21 }} />
-            </IconButton>
+          ariaLabel="Toggle KubeConsole"
+          onClick={onToggleConsole}
+          icon={<TerminalRoundedIcon sx={{ fontSize: 18 }} />}
+          active={isConsoleOpen}
+          connected={isConsoleConnected && isConsoleMinimized}
+        />
 
-            {/* Active Running Indicator Pill */}
-            <Box
-              sx={{
-                position: 'absolute',
-                left: -6,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: 4,
-                height: isConsoleOpen ? 16 : isConsoleConnected ? 10 : 4,
-                borderRadius: 2,
-                bgcolor: isConsoleOpen
-                  ? '#38bdf8'
-                  : isConsoleConnected
-                    ? '#22c55e'
-                    : 'transparent',
-                boxShadow: isConsoleOpen
-                  ? '0 0 6px #38bdf8'
-                  : isConsoleConnected
-                    ? '0 0 5px #22c55e'
-                    : 'none',
-                transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              }}
-            />
-          </Box>
-        </Tooltip>
-
-        {/* 2. Pod Exec Live Shell Button(s) (Multi-Session or Single) */}
         {execSessions && execSessions.length > 0 ? (
           execSessions.map((session, index) => {
             const label = `${session.resourceName}${session.container ? ` [${session.container}]` : ''}`;
             const isMin = session.minimized;
             return (
-              <Tooltip
+              <DockRailButton
                 key={session.id}
-                title={`Pod Exec • ${label} (${isMin ? 'Minimized · Click to restore' : 'Active · Click to minimize'})`}
-                placement="left"
-                arrow
-              >
-                <Box sx={{ position: 'relative' }}>
-                  <IconButton
-                    onClick={() => {
-                      if (onToggleSession) {
-                        onToggleSession(session.id);
-                      } else if (onToggleExec) {
-                        onToggleExec();
-                      }
-                    }}
-                    sx={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: '50%',
-                      bgcolor: isDark ? 'rgba(129, 140, 248, 0.16)' : 'rgba(99, 102, 241, 0.12)',
-                      color: isDark ? '#818cf8' : '#4f46e5',
-                      border: '1px solid',
-                      borderColor: isDark ? 'rgba(129, 140, 248, 0.3)' : 'rgba(99, 102, 241, 0.24)',
-                      transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                      '&:hover': {
-                        transform: 'scale(1.15)',
-                        bgcolor: isDark ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.22)',
-                        borderColor: isDark ? '#818cf8' : '#4f46e5',
-                        boxShadow: '0 4px 14px rgba(99, 102, 241, 0.35)',
-                      },
-                      '&:active': {
-                        transform: 'scale(0.95)',
-                      },
-                    }}
-                  >
-                    <ViewInArRoundedIcon sx={{ fontSize: 21 }} />
-                    {execSessions.length > 1 && (
-                      <Box
-                        sx={{
-                          position: 'absolute',
-                          bottom: 1,
-                          right: 1,
-                          width: 14,
-                          height: 14,
-                          borderRadius: '50%',
-                          bgcolor: isDark ? '#0f172a' : '#ffffff',
-                          border: '1px solid',
-                          borderColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.12)',
-                          fontSize: '9px',
-                          fontWeight: 850,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: isDark ? '#818cf8' : '#4f46e5',
-                        }}
-                      >
-                        {index + 1}
-                      </Box>
-                    )}
-                  </IconButton>
-
-                  {/* Status indicator */}
-                  <Box
-                    sx={{
-                      position: 'absolute',
-                      left: -6,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      width: 4,
-                      height: !isMin ? 16 : 4,
-                      borderRadius: 2,
-                      bgcolor: '#22c55e',
-                      boxShadow: '0 0 6px #22c55e',
-                      transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                    }}
-                  />
-                </Box>
-              </Tooltip>
+                title={`Pod Exec: ${label} (${isMin ? 'click to restore' : 'click to minimize'})`}
+                ariaLabel={`Toggle Pod Exec ${label}`}
+                onClick={() => {
+                  if (onToggleSession) onToggleSession(session.id);
+                  else if (onToggleExec) onToggleExec();
+                }}
+                icon={<ViewInArRoundedIcon sx={{ fontSize: 18 }} />}
+                active={!isMin}
+                connected={isMin}
+                badge={execSessions.length > 1 ? index + 1 : undefined}
+              />
             );
           })
         ) : hasActiveExec ? (
-          <Tooltip
-            title={`Pod Exec • ${execResourceName || 'Container Shell'} (${isExecMinimized ? 'Click to restore' : 'Click to minimize'})`}
-            placement="left"
-            arrow
-          >
-            <Box sx={{ position: 'relative' }}>
-              <IconButton
-                onClick={onToggleExec}
-                sx={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: '50%',
-                  bgcolor: isDark ? 'rgba(129, 140, 248, 0.16)' : 'rgba(99, 102, 241, 0.12)',
-                  color: isDark ? '#818cf8' : '#4f46e5',
-                  border: '1px solid',
-                  borderColor: isDark ? 'rgba(129, 140, 248, 0.3)' : 'rgba(99, 102, 241, 0.24)',
-                  transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  '&:hover': {
-                    transform: 'scale(1.15)',
-                    bgcolor: isDark ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.22)',
-                    borderColor: isDark ? '#818cf8' : '#4f46e5',
-                    boxShadow: '0 4px 14px rgba(99, 102, 241, 0.35)',
-                  },
-                  '&:active': {
-                    transform: 'scale(0.95)',
-                  },
-                }}
-              >
-                <ViewInArRoundedIcon sx={{ fontSize: 21 }} />
-              </IconButton>
-
-              {/* Status indicator */}
-              <Box
-                sx={{
-                  position: 'absolute',
-                  left: -6,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  width: 4,
-                  height: !isExecMinimized ? 16 : 4,
-                  borderRadius: 2,
-                  bgcolor: '#22c55e',
-                  boxShadow: '0 0 6px #22c55e',
-                  transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                }}
-              />
-            </Box>
-          </Tooltip>
+          <DockRailButton
+            title={`Pod Exec: ${execResourceName || 'Container Shell'} (${isExecMinimized ? 'click to restore' : 'click to minimize'})`}
+            ariaLabel="Toggle Pod Exec"
+            onClick={onToggleExec}
+            icon={<ViewInArRoundedIcon sx={{ fontSize: 18 }} />}
+            active={!isExecMinimized}
+            connected={isExecMinimized}
+          />
         ) : null}
 
-        {/* Visual Topology Map */}
         {onToggleTopology && (
-          <Tooltip title={`Visual Topology Map (${getShortcutKey('topology') || 'Alt+T'})`} placement="left" arrow>
-            <IconButton
-              onClick={onToggleTopology}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isTopologyActive
-                  ? isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(59, 130, 246, 0.22)'
-                  : isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.1)',
-                color: isDark ? '#60a5fa' : '#2563eb',
-                border: '1px solid',
-                borderColor: isTopologyActive
-                  ? isDark ? '#60a5fa' : '#2563eb'
-                  : isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(59, 130, 246, 0.22)',
-                boxShadow: isTopologyActive ? '0 0 10px rgba(59, 130, 246, 0.4)' : undefined,
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(59, 130, 246, 0.28)' : 'rgba(59, 130, 246, 0.2)',
-                  borderColor: isDark ? '#60a5fa' : '#2563eb',
-                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <HubRoundedIcon sx={{ fontSize: 22 }} />
-            </IconButton>
-          </Tooltip>
+          <DockRailButton
+            title={`Topology Map (${getShortcutKey('topology') || 'Alt+T'})`}
+            ariaLabel="Toggle Topology Map"
+            onClick={onToggleTopology}
+            icon={<HubRoundedIcon sx={{ fontSize: 18 }} />}
+            active={isTopologyActive}
+          />
         )}
 
-        {/* Universal Command Palette */}
         {onOpenCommandPalette && (
-          <Tooltip title={`Command Palette Omnibar (${getShortcutKey('commandPalette') || 'Ctrl+K'})`} placement="left" arrow>
-            <IconButton
-              onClick={onOpenCommandPalette}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(168, 85, 247, 0.15)' : 'rgba(147, 51, 234, 0.12)',
-                color: isDark ? '#c084fc' : '#9333ea',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(168, 85, 247, 0.28)' : 'rgba(147, 51, 234, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(168, 85, 247, 0.25)' : 'rgba(147, 51, 234, 0.2)',
-                  borderColor: isDark ? '#c084fc' : '#9333ea',
-                  boxShadow: '0 4px 14px rgba(147, 51, 234, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <SearchRoundedIcon sx={{ fontSize: 22 }} />
-            </IconButton>
-          </Tooltip>
+          <DockRailButton
+            title={`Command Palette (${getShortcutKey('commandPalette') || 'Ctrl+K'})`}
+            ariaLabel="Open Command Palette"
+            onClick={onOpenCommandPalette}
+            icon={<SearchRoundedIcon sx={{ fontSize: 18 }} />}
+          />
         )}
 
-        {/* In-Browser Port-Forwarding Manager */}
         {onTogglePortForward && (
-          <Tooltip
-            title={`Port-Forward Manager (${getShortcutKey('portForward') || 'Alt+P'}) • ${activePortForwardsCount} active`}
-            placement="left"
-            arrow
-          >
-            <Box sx={{ position: 'relative' }}>
-              <IconButton
-                onClick={onTogglePortForward}
-                sx={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: '50%',
-                  bgcolor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.12)',
-                  color: isDark ? '#38bdf8' : '#0284c7',
-                  border: '1px solid',
-                  borderColor: isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.22)',
-                  transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  '&:hover': {
-                    transform: 'scale(1.15)',
-                    bgcolor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.2)',
-                    borderColor: isDark ? '#38bdf8' : '#0284c7',
-                    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-                  },
-                  '&:active': {
-                    transform: 'scale(0.95)',
-                  },
-                }}
-              >
-                <AltRouteRoundedIcon sx={{ fontSize: 22 }} />
-              </IconButton>
-              {activePortForwardsCount > 0 && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: -2,
-                    right: -2,
-                    bgcolor: '#22c55e',
-                    color: '#ffffff',
-                    fontSize: '0.62rem',
-                    fontWeight: 800,
-                    borderRadius: '50%',
-                    width: 17,
-                    height: 17,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 0 6px #22c55e',
-                    border: '1.5px solid',
-                    borderColor: 'background.paper',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {activePortForwardsCount}
-                </Box>
-              )}
-            </Box>
-          </Tooltip>
+          <DockRailButton
+            title={`Port Forwarding (${getShortcutKey('portForward') || 'Alt+P'}) — ${activePortForwardsCount} active`}
+            ariaLabel="Open Port Forwarding"
+            onClick={onTogglePortForward}
+            icon={<AltRouteRoundedIcon sx={{ fontSize: 18 }} />}
+            badge={activePortForwardsCount > 0 ? activePortForwardsCount : undefined}
+          />
         )}
 
-        {/* GitOps Engine Reconciliation & Sync */}
         {onToggleGitOps && (
-          <Tooltip title={`GitOps Engine (${getShortcutKey('gitops') || 'Alt+G'})`} placement="left" arrow>
-            <IconButton
-              onClick={onToggleGitOps}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isGitOpsActive
-                  ? isDark ? 'rgba(168, 85, 247, 0.35)' : 'rgba(168, 85, 247, 0.28)'
-                  : isDark ? 'rgba(168, 85, 247, 0.15)' : 'rgba(147, 51, 234, 0.12)',
-                color: isDark ? '#c084fc' : '#a855f7',
-                border: '1px solid',
-                borderColor: isGitOpsActive
-                  ? '#c084fc'
-                  : isDark ? 'rgba(168, 85, 247, 0.28)' : 'rgba(147, 51, 234, 0.22)',
-                boxShadow: isGitOpsActive ? '0 0 12px rgba(168, 85, 247, 0.45)' : 'none',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(168, 85, 247, 0.25)' : 'rgba(147, 51, 234, 0.2)',
-                  borderColor: isDark ? '#c084fc' : '#a855f7',
-                  boxShadow: '0 4px 14px rgba(168, 85, 247, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <CompareArrowsRoundedIcon sx={{ fontSize: 21 }} />
-            </IconButton>
-          </Tooltip>
+          <DockRailButton
+            title={`GitOps (FluxCD) (${getShortcutKey('gitops') || 'Alt+G'})`}
+            ariaLabel="Toggle GitOps"
+            onClick={onToggleGitOps}
+            icon={<CompareArrowsRoundedIcon sx={{ fontSize: 18 }} />}
+            active={isGitOpsActive}
+          />
         )}
 
-        {/* Security Posture & CIS Benchmark Scanner */}
         {onToggleSecurityPosture && (
-          <Tooltip title="Security Posture & CIS Benchmark Audit" placement="left" arrow>
-            <IconButton
-              onClick={onToggleSecurityPosture}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(239, 68, 68, 0.15)' : 'rgba(220, 38, 38, 0.12)',
-                color: isDark ? '#f87171' : '#dc2626',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(239, 68, 68, 0.28)' : 'rgba(220, 38, 38, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(239, 68, 68, 0.25)' : 'rgba(220, 38, 38, 0.2)',
-                  borderColor: isDark ? '#f87171' : '#dc2626',
-                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <ShieldRoundedIcon sx={{ fontSize: 21 }} />
-            </IconButton>
-          </Tooltip>
+          <DockRailButton
+            title="Security & CIS Audit"
+            ariaLabel="Open Security & CIS Audit"
+            onClick={onToggleSecurityPosture}
+            icon={<ShieldRoundedIcon sx={{ fontSize: 18 }} />}
+          />
         )}
 
-        {/* 3. Apply / Create Resource Manifest */}
-        <Tooltip title={`Apply / Create Resource Manifest (${getShortcutKey('create') || 'Alt+A'})`} placement="left" arrow>
-          <IconButton
-            onClick={onCreateResource}
-            sx={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              bgcolor: isDark ? 'rgba(52, 211, 153, 0.15)' : 'rgba(16, 185, 129, 0.12)',
-              color: isDark ? '#34d399' : '#059669',
-              border: '1px solid',
-              borderColor: isDark ? 'rgba(52, 211, 153, 0.28)' : 'rgba(16, 185, 129, 0.22)',
-              transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              '&:hover': {
-                transform: 'scale(1.15)',
-                bgcolor: isDark ? 'rgba(52, 211, 153, 0.25)' : 'rgba(16, 185, 129, 0.22)',
-                borderColor: isDark ? '#34d399' : '#059669',
-                boxShadow: '0 4px 14px rgba(16, 185, 129, 0.35)',
-              },
-              '&:active': {
-                transform: 'scale(0.95)',
-              },
-            }}
-          >
-            <AddRoundedIcon sx={{ fontSize: 23 }} />
-          </IconButton>
-        </Tooltip>
-
-        {/* 4. Add / Attach Cluster via Kubeconfig */}
-        {onAddCluster && (
-          <Tooltip title={`Add Cluster • Attach via Kubeconfig (${getShortcutKey('addCluster') || 'Alt+N'})`} placement="left" arrow>
-            <IconButton
-              onClick={onAddCluster}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(6, 182, 212, 0.15)' : 'rgba(8, 145, 178, 0.12)',
-                color: isDark ? '#22d3ee' : '#0891b2',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(6, 182, 212, 0.28)' : 'rgba(8, 145, 178, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(6, 182, 212, 0.25)' : 'rgba(8, 145, 178, 0.2)',
-                  borderColor: isDark ? '#22d3ee' : '#0891b2',
-                  boxShadow: '0 4px 14px rgba(8, 145, 178, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <CloudUploadRoundedIcon sx={{ fontSize: 21 }} />
-            </IconButton>
-          </Tooltip>
-        )}
-
-        {/* 5. Switch Cluster Quick Selector */}
-        {onSwitchCluster && (
-          <Tooltip title={`Switch Cluster (${getShortcutKey('switchCluster') || 'Alt+S'})`} placement="left" arrow>
-            <IconButton
-              onClick={onSwitchCluster}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.12)',
-                color: isDark ? '#fbbf24' : '#d97706',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15)',
-                  bgcolor: isDark ? 'rgba(245, 158, 11, 0.25)' : 'rgba(217, 119, 6, 0.2)',
-                  borderColor: isDark ? '#fbbf24' : '#d97706',
-                  boxShadow: '0 4px 14px rgba(217, 119, 6, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <SwapHorizRoundedIcon sx={{ fontSize: 22 }} />
-            </IconButton>
-          </Tooltip>
-        )}
-
-        {/* 6. Workspace & System Settings */}
-        {onOpenSettings && (
-          <Tooltip title={`System & Workspace Settings (${getShortcutKey('settings') || 'Alt+,'})`} placement="left" arrow>
-            <IconButton
-              onClick={onOpenSettings}
-              sx={{
-                width: 42,
-                height: 42,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(192, 132, 252, 0.15)' : 'rgba(147, 51, 234, 0.12)',
-                color: isDark ? '#c084fc' : '#9333ea',
-                border: '1px solid',
-                borderColor: isDark ? 'rgba(192, 132, 252, 0.28)' : 'rgba(147, 51, 234, 0.22)',
-                transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                '&:hover': {
-                  transform: 'scale(1.15) rotate(45deg)',
-                  bgcolor: isDark ? 'rgba(192, 132, 252, 0.25)' : 'rgba(147, 51, 234, 0.22)',
-                  borderColor: isDark ? '#c084fc' : '#9333ea',
-                  boxShadow: '0 4px 14px rgba(147, 51, 234, 0.35)',
-                },
-                '&:active': {
-                  transform: 'scale(0.95)',
-                },
-              }}
-            >
-              <SettingsRoundedIcon sx={{ fontSize: 21 }} />
-            </IconButton>
-          </Tooltip>
-        )}
-
-        {/* Separator Divider */}
-        <Divider
-          sx={{
-            width: 24,
-            my: 0.2,
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)',
-          }}
+        <DockRailButton
+          title={`Apply Manifest (${getShortcutKey('create') || 'Alt+A'})`}
+          ariaLabel="Apply or Create Kubernetes Manifest"
+          onClick={onCreateResource}
+          icon={<AddRoundedIcon sx={{ fontSize: 19 }} />}
         />
 
-        {/* 5. Sign Out / Logout */}
-        <Tooltip title="Sign Out of NextKube" placement="left" arrow>
-          <IconButton
-            onClick={onLogout}
-            sx={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              bgcolor: isDark ? 'rgba(248, 113, 113, 0.15)' : 'rgba(239, 68, 68, 0.12)',
-              color: isDark ? '#f87171' : '#dc2626',
-              border: '1px solid',
-              borderColor: isDark ? 'rgba(248, 113, 113, 0.28)' : 'rgba(239, 68, 68, 0.22)',
-              transition: 'all 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              '&:hover': {
-                transform: 'scale(1.15)',
-                bgcolor: isDark ? 'rgba(248, 113, 113, 0.25)' : 'rgba(239, 68, 68, 0.22)',
-                borderColor: isDark ? '#f87171' : '#dc2626',
-                boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)',
-              },
-              '&:active': {
-                transform: 'scale(0.95)',
-              },
-            }}
-          >
-            <LogoutRoundedIcon sx={{ fontSize: 20 }} />
-          </IconButton>
-        </Tooltip>
+        {onAddCluster && (
+          <DockRailButton
+            title={`Attach Cluster (${getShortcutKey('addCluster') || 'Alt+N'})`}
+            ariaLabel="Attach Cluster"
+            onClick={onAddCluster}
+            icon={<CloudUploadRoundedIcon sx={{ fontSize: 18 }} />}
+          />
+        )}
 
-        {/* 7. Collapse Dock Button */}
-        <Tooltip title={`Hide Dock (${getShortcutKey('toggleDock') || 'Alt+D'})`} placement="left" arrow>
+        {onSwitchCluster && (
+          <DockRailButton
+            title={`Switch Cluster (${getShortcutKey('switchCluster') || 'Alt+S'})`}
+            ariaLabel="Switch Cluster"
+            onClick={onSwitchCluster}
+            icon={<SwapHorizRoundedIcon sx={{ fontSize: 18 }} />}
+          />
+        )}
+
+        {onOpenSettings && (
+          <DockRailButton
+            title={`Settings (${getShortcutKey('settings') || 'Alt+,'})`}
+            ariaLabel="Open Settings"
+            onClick={onOpenSettings}
+            icon={<SettingsRoundedIcon sx={{ fontSize: 18 }} />}
+          />
+        )}
+
+        <Divider sx={{ width: 20, my: 0.2 }} />
+
+        <DockRailButton
+          title="Sign Out"
+          ariaLabel="Sign Out of NextKube"
+          onClick={onLogout}
+          icon={<LogoutRoundedIcon sx={{ fontSize: 17 }} />}
+          destructive
+        />
+
+        <Tooltip title={`Hide Rail (${getShortcutKey('toggleDock') || 'Alt+D'})`} placement="left" arrow>
           <IconButton
+            aria-label="Hide Quick Rail"
             onClick={handleHideDock}
             size="small"
             sx={{
               width: 28,
-              height: 28,
-              borderRadius: '50%',
-              bgcolor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-              color: isDark ? '#94a3b8' : '#64748b',
-              border: '1px solid',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.06)',
-              transition: 'all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              mt: 0.2,
-              '&:hover': {
-                transform: 'translateX(2px) scale(1.1)',
-                bgcolor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.08)',
-                color: isDark ? '#ffffff' : '#0f172a',
+              height: 24,
+              borderRadius: 1.25,
+              color: 'text.secondary',
+              '@media (hover: hover) and (pointer: fine)': {
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'text.primary',
+                },
               },
             }}
           >
-            <ChevronRightRoundedIcon sx={{ fontSize: 17 }} />
+            <ChevronRightRoundedIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </Tooltip>
       </Box>

@@ -2,59 +2,95 @@
 
 import { createTheme } from '@mui/material/styles';
 
-export const getGlassSurfaceStyle = (mode: 'light' | 'dark') => ({
-  bgcolor: mode === 'dark' ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.85)',
-  backdropFilter: 'blur(16px)',
-  border: '1px solid',
-  borderColor: mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
-  boxShadow: mode === 'dark' ? '0 8px 32px 0 rgba(0, 0, 0, 0.3)' : '0 8px 24px 0 rgba(148, 163, 184, 0.15)',
-});
+export const MONO_FONT_FAMILY =
+  '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
-export const getGlassCardStyle = (mode: 'light' | 'dark') => ({
-  ...getGlassSurfaceStyle(mode),
-  transition: 'transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out, border-color 0.2s ease-in-out',
-  '&:hover': {
-    transform: 'translateY(-3px)',
-    borderColor: mode === 'dark' ? 'rgba(6, 182, 212, 0.4)' : 'rgba(2, 132, 199, 0.4)',
-    boxShadow: mode === 'dark' ? '0 12px 36px 0 rgba(0, 0, 0, 0.45)' : '0 12px 32px 0 rgba(148, 163, 184, 0.25)',
+export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+export const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+
+export const SURFACE_TOKENS = {
+  dark: {
+    canvas: '#0a0c10',
+    surface: '#101319',
+    subtle: '#161a22',
+    border: 'rgba(255, 255, 255, 0.08)',
+    borderStrong: 'rgba(255, 255, 255, 0.14)',
+    textPrimary: '#eef1f6',
+    textSecondary: '#8b95a7',
+    accent: '#3b82f6',
   },
-});
+  light: {
+    canvas: '#f6f7f9',
+    surface: '#ffffff',
+    subtle: '#eef1f4',
+    border: 'rgba(15, 23, 42, 0.09)',
+    borderStrong: 'rgba(15, 23, 42, 0.16)',
+    textPrimary: '#111827',
+    textSecondary: '#4b5563',
+    accent: '#2563eb',
+  },
+} as const;
+
+export const getGlassSurfaceStyle = (mode: 'light' | 'dark') => {
+  const t = SURFACE_TOKENS[mode];
+  return {
+    bgcolor: t.surface,
+    border: '1px solid',
+    borderColor: t.border,
+    boxShadow: 'none',
+  };
+};
+
+export const getGlassCardStyle = (mode: 'light' | 'dark') => {
+  const t = SURFACE_TOKENS[mode];
+  return {
+    ...getGlassSurfaceStyle(mode),
+    transition: `border-color 160ms ${EASE_OUT}, background-color 160ms ${EASE_OUT}`,
+    '@media (hover: hover) and (pointer: fine)': {
+      '&:hover': {
+        borderColor: t.borderStrong,
+      },
+    },
+  };
+};
 
 export const getTheme = (mode: 'light' | 'dark') => {
+  const t = SURFACE_TOKENS[mode];
+
   return createTheme({
     palette: {
       mode,
       ...(mode === 'dark'
         ? {
             primary: {
-              main: '#06b6d4', // Neon Cyan
-              light: '#22d3ee',
-              dark: '#0891b2',
-              contrastText: '#0f172a',
+              main: '#3b82f6',
+              light: '#60a5fa',
+              dark: '#2563eb',
+              contrastText: '#ffffff',
             },
             secondary: {
-              main: '#6366f1', // Indigo
-              light: '#818cf8',
-              dark: '#4f46e5',
+              main: '#64748b',
+              light: '#94a3b8',
+              dark: '#475569',
             },
             background: {
-              default: '#080c14', // Deep canvas for maximum contrast
-              paper: '#151c2c',   // Dark card fallback
+              default: t.canvas,
+              paper: t.surface,
             },
             text: {
-              primary: '#f8fafc',
-              secondary: '#94a3b8',
+              primary: t.textPrimary,
+              secondary: t.textSecondary,
             },
-            divider: 'rgba(255, 255, 255, 0.1)',
+            divider: t.border,
             success: {
               main: '#10b981',
               light: '#34d399',
               dark: '#059669',
             },
             warning: {
-              main: '#f59e0b',
-              light: '#fbbf24',
-              dark: '#d97706',
+              main: '#d97706',
+              light: '#f59e0b',
+              dark: '#b45309',
             },
             error: {
               main: '#ef4444',
@@ -69,70 +105,72 @@ export const getTheme = (mode: 'light' | 'dark') => {
           }
         : {
             primary: {
-              main: '#0284c7', // Slate Blue
-              light: '#38bdf8',
-              dark: '#0369a1',
+              main: '#2563eb',
+              light: '#3b82f6',
+              dark: '#1d4ed8',
               contrastText: '#ffffff',
             },
             secondary: {
-              main: '#4f46e5',
-              light: '#6366f1',
-              dark: '#3730a3',
+              main: '#475569',
+              light: '#64748b',
+              dark: '#334155',
             },
             background: {
-              default: '#f1f5f9', // Light slate canvas
-              paper: '#ffffff',
+              default: t.canvas,
+              paper: t.surface,
             },
             text: {
-              primary: '#0f172a',
-              secondary: '#64748b',
+              primary: t.textPrimary,
+              secondary: t.textSecondary,
             },
-            divider: 'rgba(0, 0, 0, 0.08)',
+            divider: t.border,
             success: {
-              main: '#10b981',
-              light: '#a7f3d0',
+              main: '#059669',
+              light: '#10b981',
               dark: '#047857',
             },
             warning: {
-              main: '#f59e0b',
-              light: '#fef3c7',
+              main: '#d97706',
+              light: '#f59e0b',
               dark: '#b45309',
             },
             error: {
-              main: '#ef4444',
-              light: '#fee2e2',
+              main: '#dc2626',
+              light: '#ef4444',
               dark: '#b91c1c',
             },
             info: {
-              main: '#0284c7',
-              light: '#e0f2fe',
-              dark: '#0369a1',
+              main: '#2563eb',
+              light: '#3b82f6',
+              dark: '#1d4ed8',
             },
           }),
     },
     typography: {
-      fontFamily: 'Geist, var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+      fontFamily:
+        '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       h1: {
-        fontSize: '2rem',
-        fontWeight: 700,
+        fontSize: '1.875rem',
+        fontWeight: 600,
         letterSpacing: '-0.025em',
       },
       h2: {
-        fontSize: '1.5rem',
-        fontWeight: 700,
+        fontSize: '1.375rem',
+        fontWeight: 600,
         letterSpacing: '-0.02em',
       },
       h3: {
-        fontSize: '1.25rem',
+        fontSize: '1.125rem',
         fontWeight: 600,
         letterSpacing: '-0.015em',
       },
       h4: {
-        fontSize: '1.1rem',
+        fontSize: '1rem',
         fontWeight: 600,
+        letterSpacing: '-0.01em',
       },
       h5: {
-        fontSize: '1rem',
+        fontSize: '0.9375rem',
         fontWeight: 600,
       },
       h6: {
@@ -144,26 +182,40 @@ export const getTheme = (mode: 'light' | 'dark') => {
         lineHeight: 1.5,
       },
       body2: {
-        fontSize: '0.75rem',
-        lineHeight: 1.4,
+        fontSize: '0.8125rem',
+        lineHeight: 1.45,
       },
       button: {
         textTransform: 'none',
-        fontWeight: 600,
-        fontSize: '0.875rem',
+        fontWeight: 500,
+        fontSize: '0.8125rem',
       },
     },
     shape: {
-      borderRadius: 10,
+      borderRadius: 8,
     },
     components: {
       MuiButton: {
         styleOverrides: {
           root: {
             boxShadow: 'none',
-            borderRadius: 8,
+            borderRadius: 7,
+            transition: `background-color 150ms ${EASE_OUT}, border-color 150ms ${EASE_OUT}, color 150ms ${EASE_OUT}, transform 120ms ${EASE_OUT}`,
             '&:hover': {
               boxShadow: 'none',
+            },
+            '&:active': {
+              transform: 'scale(0.98)',
+            },
+          },
+        },
+      },
+      MuiIconButton: {
+        styleOverrides: {
+          root: {
+            transition: `background-color 150ms ${EASE_OUT}, border-color 150ms ${EASE_OUT}, color 150ms ${EASE_OUT}, transform 120ms ${EASE_OUT}`,
+            '&:active': {
+              transform: 'scale(0.96)',
             },
           },
         },
@@ -179,39 +231,62 @@ export const getTheme = (mode: 'light' | 'dark') => {
         styleOverrides: {
           root: {
             backgroundImage: 'none',
-            boxShadow: mode === 'dark' ? '0 4px 20px 0 rgba(0, 0, 0, 0.25)' : '0 4px 16px 0 rgba(148, 163, 184, 0.12)',
-            border: `1px solid ${mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
+            boxShadow: 'none',
+            border: `1px solid ${t.border}`,
+          },
+        },
+      },
+      MuiChip: {
+        styleOverrides: {
+          root: {
+            fontWeight: 500,
+            borderRadius: 6,
           },
         },
       },
       MuiTableCell: {
         styleOverrides: {
           root: {
-            borderBottom: `1px solid ${mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
-            padding: '12px 16px',
+            borderBottom: `1px solid ${t.border}`,
+            padding: '9px 14px',
+            fontSize: '0.8125rem',
           },
           head: {
-            fontWeight: 650,
-            backgroundColor: mode === 'dark' ? 'rgba(15, 23, 42, 0.85)' : '#f8fafc',
-            color: mode === 'dark' ? '#94a3b8' : '#64748b',
+            fontWeight: 600,
+            fontSize: '0.75rem',
+            letterSpacing: '0.01em',
+            backgroundColor: t.subtle,
+            color: t.textSecondary,
+          },
+        },
+      },
+      MuiTableRow: {
+        styleOverrides: {
+          root: {
+            '&.MuiTableRow-hover:hover': {
+              backgroundColor:
+                mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.025)',
+            },
           },
         },
       },
       MuiDialog: {
         styleOverrides: {
           paper: {
-            backgroundColor: mode === 'dark' ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(20px)',
-            border: `1px solid ${mode === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)'}`,
-            boxShadow: mode === 'dark' ? '0 16px 48px rgba(0, 0, 0, 0.5)' : '0 16px 40px rgba(148, 163, 184, 0.25)',
+            backgroundColor: t.surface,
+            border: `1px solid ${t.borderStrong}`,
+            boxShadow:
+              mode === 'dark'
+                ? '0 20px 50px rgba(0, 0, 0, 0.65)'
+                : '0 20px 44px rgba(15, 23, 42, 0.14)',
           },
         },
       },
       MuiDrawer: {
         styleOverrides: {
           paper: {
-            backgroundColor: mode === 'dark' ? 'rgba(11, 15, 25, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-            backdropFilter: 'blur(16px)',
+            backgroundColor: t.surface,
+            borderLeft: `1px solid ${t.border}`,
           },
         },
       },

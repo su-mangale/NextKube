@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getBackendUrl } from '../utils/config';
 import { FleetInfo, AttachedClusterPayload } from '../types/fleet.types';
@@ -147,13 +147,6 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
     }
   }, [serverFleets]);
 
-  const saveFleets = (newFleets: FleetInfo[]) => {
-    setFleets(newFleets);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('ykp-fleets', JSON.stringify(newFleets));
-    }
-  };
-
   const { data: serverClusters, isLoading: clustersLoading } = useQuery<ClusterInfo[]>({
     queryKey: ['clustersList'],
     queryFn: fetchClusters,
@@ -162,47 +155,75 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
   const allMergedClusters = availableClusters;
   const filteredClusters = availableClusters;
 
-  const activeCluster = allMergedClusters.find((c) => c.id === activeClusterId) || allMergedClusters[0] || null;
-  const activeFleet = fleets.find((f) => f.id === activeFleetId) || null;
+  const activeCluster = useMemo(
+    () => allMergedClusters.find((c) => c.id === activeClusterId) || allMergedClusters[0] || null,
+    [allMergedClusters, activeClusterId]
+  );
+  const activeFleet = useMemo(
+    () => fleets.find((f) => f.id === activeFleetId) || null,
+    [fleets, activeFleetId]
+  );
 
   // Fleet CRUD handlers
-  const createFleet = (payload: Omit<FleetInfo, 'id' | 'createdAt'>): FleetInfo => {
-    const newFleet: FleetInfo = {
-      ...payload,
-      id: payload.name || `fleet-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-    };
-    const updated = [...fleets, newFleet];
-    saveFleets(updated);
-    saveFleetMutation.mutate({
-      ...newFleet,
-    });
-    return newFleet;
-  };
-
-  const updateFleet = (id: string, updates: Partial<FleetInfo>) => {
-    const target = fleets.find((f) => f.id === id);
-    const updatedFleet = target ? { ...target, ...updates, updatedAt: new Date().toISOString() } : undefined;
-    const updated = fleets.map((f) => (f.id === id ? { ...f, ...updates, updatedAt: new Date().toISOString() } : f));
-    saveFleets(updated);
-    if (updatedFleet) {
-      saveFleetMutation.mutate({
-        ...updatedFleet,
+  const createFleet = useCallback(
+    (payload: Omit<FleetInfo, 'id' | 'createdAt'>): FleetInfo => {
+      const newFleet: FleetInfo = {
+        ...payload,
+        id: payload.name || `fleet-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      setFleets((prev) => {
+        const updated = [...prev, newFleet];
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('ykp-fleets', JSON.stringify(updated));
+        }
+        return updated;
       });
-    }
-  };
+      saveFleetMutation.mutate({ ...newFleet });
+      return newFleet;
+    },
+    [saveFleetMutation]
+  );
 
-  const deleteFleet = (id: string) => {
-    const updated = fleets.filter((f) => f.id !== id);
-    saveFleets(updated);
-    if (activeFleetId === id) {
-      setActiveFleetId('all');
-    }
-    deleteFleetMutation.mutate(id);
-  };
+  const updateFleet = useCallback(
+    (id: string, updates: Partial<FleetInfo>) => {
+      const timestamp = new Date().toISOString();
+      let updatedFleet: FleetInfo | undefined;
+      setFleets((prev) => {
+        const updated = prev.map((f) => {
+          if (f.id !== id) return f;
+          updatedFleet = { ...f, ...updates, updatedAt: timestamp };
+          return updatedFleet;
+        });
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('ykp-fleets', JSON.stringify(updated));
+        }
+        return updated;
+      });
+      if (updatedFleet) {
+        saveFleetMutation.mutate(updatedFleet);
+      }
+    },
+    [saveFleetMutation]
+  );
+
+  const deleteFleet = useCallback(
+    (id: string) => {
+      setFleets((prev) => {
+        const updated = prev.filter((f) => f.id !== id);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('ykp-fleets', JSON.stringify(updated));
+        }
+        return updated;
+      });
+      setActiveFleetId((prev) => (prev === id ? 'all' : prev));
+      deleteFleetMutation.mutate(id);
+    },
+    [deleteFleetMutation]
+  );
 
   // Attach Cluster (BYOK) handler
-  const attachCluster = (payload: AttachedClusterPayload): ClusterInfo => {
+  const attachCluster = useCallback((payload: AttachedClusterPayload): ClusterInfo => {
     const clusterId = payload.name.toLowerCase().replace(/\s+/g, '-');
     const newCluster: ClusterInfo = {
       id: clusterId,
@@ -219,9 +240,9 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
       },
     };
     return newCluster;
-  };
+  }, []);
 
-  const disconnectCluster = async (id: string): Promise<boolean> => {
+  const disconnectCluster = useCallback(async (id: string): Promise<boolean> => {
     try {
       const res = await fetch(`/api/clusters/${id}`, { method: 'DELETE' });
       if (typeof window !== 'undefined') {
@@ -232,34 +253,44 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
       console.error('Failed to disconnect cluster:', err);
       return false;
     }
-  };
+  }, []);
 
-  return (
-    <ClusterContext.Provider
-      value={{
-        // Fleet
-        activeFleetId,
-        activeFleet,
-        availableFleets: fleets,
-        setActiveFleetId,
-        createFleet,
-        updateFleet,
-        deleteFleet,
-
-        // Clusters
-        activeClusterId,
-        activeCluster,
-        availableClusters: filteredClusters,
-        allClusters: allMergedClusters,
-        clustersLoading,
-        setActiveClusterId,
-        attachCluster,
-        disconnectCluster,
-      }}
-    >
-      {children}
-    </ClusterContext.Provider>
+  const contextValue = useMemo<ClusterContextType>(
+    () => ({
+      activeFleetId,
+      activeFleet,
+      availableFleets: fleets,
+      setActiveFleetId,
+      createFleet,
+      updateFleet,
+      deleteFleet,
+      activeClusterId,
+      activeCluster,
+      availableClusters: filteredClusters,
+      allClusters: allMergedClusters,
+      clustersLoading,
+      setActiveClusterId,
+      attachCluster,
+      disconnectCluster,
+    }),
+    [
+      activeFleetId,
+      activeFleet,
+      fleets,
+      createFleet,
+      updateFleet,
+      deleteFleet,
+      activeClusterId,
+      activeCluster,
+      filteredClusters,
+      allMergedClusters,
+      clustersLoading,
+      attachCluster,
+      disconnectCluster,
+    ]
   );
+
+  return <ClusterContext.Provider value={contextValue}>{children}</ClusterContext.Provider>;
 }
 
 export function useCluster() {

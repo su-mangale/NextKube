@@ -13,14 +13,14 @@ export function ThemeScript() {
           (function() {
             try {
               var m = localStorage.getItem('ykp-theme-mode');
-              var mode = (m === 'dark') ? 'dark' : 'light';
+              var mode = (m === 'light') ? 'light' : 'dark';
               document.documentElement.setAttribute('data-theme', mode);
               if (mode === 'light') {
-                document.documentElement.style.backgroundColor = '#f8fafc';
-                document.documentElement.style.color = '#0f172a';
+                document.documentElement.style.backgroundColor = '#f6f7f9';
+                document.documentElement.style.color = '#111827';
               } else {
-                document.documentElement.style.backgroundColor = '#0b0f19';
-                document.documentElement.style.color = '#f8fafc';
+                document.documentElement.style.backgroundColor = '#0a0c10';
+                document.documentElement.style.color = '#eef1f6';
               }
             } catch(e) {}
           })();

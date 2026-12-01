@@ -311,7 +311,7 @@ export function PortForwardDrawer({
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 1.5,
-                    transition: 'all 0.2s ease',
+                    transition: 'border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms cubic-bezier(0.23, 1, 0.32, 1)',
                     boxShadow: session.status === 'active' ? (isDark ? '0 4px 20px rgba(0, 0, 0, 0.4)' : '0 4px 16px rgba(0, 0, 0, 0.05)') : undefined,
                   }}
                 >

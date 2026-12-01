@@ -8,7 +8,6 @@ import {
   TextField,
   InputAdornment,
   Paper,
-  Chip,
   useTheme,
   alpha,
 } from '@mui/material';
@@ -47,7 +46,14 @@ import ExtensionIcon from '@mui/icons-material/ExtensionRounded';
 import NotificationsIcon from '@mui/icons-material/NotificationsRounded';
 import HistoryIcon from '@mui/icons-material/HistoryRounded';
 import StorefrontIcon from '@mui/icons-material/StorefrontRounded';
+import GitHubIcon from '@mui/icons-material/GitHub';
+import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import FolderZipRoundedIcon from '@mui/icons-material/FolderZipRounded';
+import StoreRoundedIcon from '@mui/icons-material/StoreRounded';
+import AutoAwesomeMotionRoundedIcon from '@mui/icons-material/AutoAwesomeMotionRounded';
+import PublishedWithChangesRoundedIcon from '@mui/icons-material/PublishedWithChangesRounded';
 import { useColorMode } from '../theme/theme-registry';
+import { MONO_FONT_FAMILY } from '../theme/theme';
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -115,11 +121,11 @@ export function CommandPalette({
 
   // Focus input when modal opens
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
+    if (!open) return;
+    setQuery('');
+    setSelectedIndex(0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
   }, [open]);
 
   // Build unified item list
@@ -135,7 +141,14 @@ export function CommandPalette({
       { id: 'nav-audit', title: 'Audit Trail & Cluster Events', subtitle: 'Audit log timeline and control-plane activity', tab: 24, category: 'Platform Tools', icon: <HistoryIcon fontSize="small" sx={{ color: '#64748b' }} /> },
       { id: 'nav-settings', title: 'Workspace & System Settings', subtitle: 'Configure appearance, user profiles, and keyboard shortcuts', tab: 27, category: 'Platform Tools', shortcut: 'Alt+,', icon: <SettingsIcon fontSize="small" sx={{ color: '#94a3b8' }} /> },
       { id: 'nav-port-forward', title: 'Port-Forward Manager', subtitle: 'Active TCP/HTTP tunnels into private pods & services', tab: 28, category: 'Platform Tools', shortcut: 'Alt+P', icon: <AltRouteIcon fontSize="small" sx={{ color: '#38bdf8' }} /> },
-      { id: 'nav-gitops', title: 'GitOps Engine (Reconciliation & Sync)', subtitle: 'Manage Git sources, automated sync policies, and cluster state diff', tab: 30, category: 'Platform Tools', shortcut: 'Alt+G', icon: <CompareArrowsIcon fontSize="small" sx={{ color: '#a855f7' }} /> },
+      { id: 'nav-gitops', title: 'GitOps Overview (FluxCD)', subtitle: 'FluxCD reconciliation status, sources, and sync state', tab: 30, category: 'GitOps (FluxCD)', shortcut: 'Alt+G', icon: <CompareArrowsIcon fontSize="small" sx={{ color: '#a855f7' }} /> },
+      { id: 'nav-gitops-git', title: 'Git Sources (SOT)', subtitle: 'FluxCD GitRepository sources of truth', tab: 33, category: 'GitOps (FluxCD)', icon: <GitHubIcon fontSize="small" sx={{ color: '#64748b' }} /> },
+      { id: 'nav-gitops-oci', title: 'OCI Repositories', subtitle: 'FluxCD OCIRepository artifact sources', tab: 34, category: 'GitOps (FluxCD)', icon: <CloudQueueRoundedIcon fontSize="small" sx={{ color: '#3b82f6' }} /> },
+      { id: 'nav-gitops-buckets', title: 'Buckets (S3)', subtitle: 'FluxCD S3-compatible Bucket sources', tab: 35, category: 'GitOps (FluxCD)', icon: <FolderZipRoundedIcon fontSize="small" sx={{ color: '#f59e0b' }} /> },
+      { id: 'nav-gitops-helmrepos', title: 'Helm Repositories', subtitle: 'FluxCD HelmRepository chart sources', tab: 36, category: 'GitOps (FluxCD)', icon: <StoreRoundedIcon fontSize="small" sx={{ color: '#10b981' }} /> },
+      { id: 'nav-gitops-kustomizations', title: 'Kustomizations', subtitle: 'FluxCD Kustomization reconciliation pipelines', tab: 37, category: 'GitOps (FluxCD)', icon: <AutoAwesomeMotionRoundedIcon fontSize="small" sx={{ color: '#3b82f6' }} /> },
+      { id: 'nav-gitops-hr', title: 'Helm Releases (HR)', subtitle: 'FluxCD HelmRelease deployments and values', tab: 38, category: 'GitOps (FluxCD)', icon: <WidgetsIcon fontSize="small" sx={{ color: '#10b981' }} /> },
+      { id: 'nav-gitops-images', title: 'Image Automations', subtitle: 'FluxCD ImageRepository, ImagePolicy & UpdateAutomation', tab: 39, category: 'GitOps (FluxCD)', icon: <PublishedWithChangesRoundedIcon fontSize="small" sx={{ color: '#a855f7' }} /> },
       { id: 'nav-security', title: 'Security Posture & CIS Audit', subtitle: 'Audit Pod Security Standards (PSS), CIS benchmark & RBAC policies', tab: 32, category: 'Platform Tools', shortcut: 'Alt+S', icon: <ShieldIcon fontSize="small" sx={{ color: '#ef4444' }} /> },
 
       // Workloads
@@ -380,15 +393,15 @@ export function CommandPalette({
       onClose={onClose}
       maxWidth="sm"
       fullWidth
+      transitionDuration={0}
       slotProps={{
         paper: {
           sx: {
-            borderRadius: 3,
-            bgcolor: isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(16px)',
+            borderRadius: 2.5,
+            bgcolor: isDark ? '#101319' : '#ffffff',
             backgroundImage: 'none',
-            boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
-            border: `1.5px solid ${theme.palette.divider}`,
+            boxShadow: isDark ? '0 24px 64px rgba(0, 0, 0, 0.7)' : '0 20px 48px rgba(15, 23, 42, 0.16)',
+            border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.12)'}`,
             overflow: 'hidden',
             mt: -12,
           },
@@ -396,12 +409,12 @@ export function CommandPalette({
       }}
     >
       {/* SEARCH INPUT BAR */}
-      <Box sx={{ p: 2, pb: 1.5, borderBottom: `1px solid ${theme.palette.divider}` }}>
+      <Box sx={{ p: 1.75, pb: 1.25, borderBottom: `1px solid ${theme.palette.divider}` }}>
         <TextField
           inputRef={inputRef}
           fullWidth
           size="small"
-          placeholder="Type a command, cluster, workload, or namespace... (Esc to exit)"
+          placeholder="Jump to cluster view, namespace, or command..."
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -412,42 +425,47 @@ export function CommandPalette({
             input: {
               startAdornment: (
                 <InputAdornment position="start">
-                  <SearchIcon sx={{ color: theme.palette.primary.main, fontSize: 22 }} />
+                  <SearchIcon sx={{ color: 'text.secondary', fontSize: 19 }} />
                 </InputAdornment>
               ),
               endAdornment: (
                 <InputAdornment position="end">
-                  <Chip
-                    size="small"
-                    label="Ctrl+K"
+                  <Box
+                    component="kbd"
                     sx={{
-                      fontSize: '0.65rem',
-                      fontWeight: 700,
-                      height: 20,
+                      px: 0.75,
+                      py: 0.2,
+                      fontSize: '0.68rem',
+                      fontFamily: MONO_FONT_FAMILY,
+                      fontWeight: 500,
                       borderRadius: 1,
-                      bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                      border: `1px solid ${theme.palette.divider}`,
+                      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
+                      color: 'text.secondary',
                     }}
-                  />
+                  >
+                    Esc
+                  </Box>
                 </InputAdornment>
               ),
             },
           }}
           sx={{
             '& .MuiInputBase-root': {
-              fontSize: '0.95rem',
-              borderRadius: 2,
-              bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.02)',
+              fontSize: '0.9rem',
+              borderRadius: 1.5,
+              bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f6f7f9',
             },
           }}
         />
       </Box>
 
       {/* RESULTS LIST */}
-      <Box sx={{ maxHeight: 420, overflowY: 'auto', p: 1.5 }}>
+      <Box sx={{ maxHeight: 420, overflowY: 'auto', p: 1 }}>
         {filteredItems.length === 0 ? (
           <Box sx={{ py: 6, textAlign: 'center' }}>
             <Typography variant="body2" color="text.secondary">
-              No matching actions or resources found for &ldquo;{query}&rdquo;
+              No matching commands or resources for &ldquo;{query}&rdquo;
             </Typography>
           </Box>
         ) : (
@@ -460,33 +478,33 @@ export function CommandPalette({
                 onClick={() => item.action()}
                 onMouseEnter={() => setSelectedIndex(index)}
                 sx={{
-                  p: 1.2,
-                  px: 1.5,
-                  mb: 0.5,
-                  borderRadius: 2,
+                  p: 1,
+                  px: 1.25,
+                  mb: 0.35,
+                  borderRadius: 1.5,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   cursor: 'pointer',
                   bgcolor: isSelected
                     ? isDark
-                      ? alpha(theme.palette.primary.main, 0.18)
-                      : alpha(theme.palette.primary.main, 0.1)
+                      ? alpha(theme.palette.primary.main, 0.15)
+                      : alpha(theme.palette.primary.main, 0.08)
                     : 'transparent',
-                  border: `1px solid ${isSelected ? alpha(theme.palette.primary.main, 0.4) : 'transparent'}`,
-                  transition: 'all 0.12s ease',
+                  border: `1px solid ${isSelected ? alpha(theme.palette.primary.main, 0.35) : 'transparent'}`,
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
                   <Box
                     sx={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 1.5,
+                      width: 28,
+                      height: 28,
+                      borderRadius: 1.25,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
+                      flexShrink: 0,
+                      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
                     }}
                   >
                     {item.icon}
@@ -495,8 +513,8 @@ export function CommandPalette({
                     <Typography
                       variant="body2"
                       sx={{
-                        fontWeight: 700,
-                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        fontSize: '0.82rem',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
@@ -522,30 +540,38 @@ export function CommandPalette({
                   </Box>
                 </Box>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                  <Chip
-                    size="small"
-                    label={item.category}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, flexShrink: 0 }}>
+                  <Typography
+                    variant="caption"
                     sx={{
-                      fontSize: '0.62rem',
-                      height: 18,
-                      fontWeight: 600,
+                      fontSize: '0.68rem',
+                      color: 'text.secondary',
+                      fontWeight: 500,
+                      px: 0.75,
+                      py: 0.2,
                       borderRadius: 1,
-                      bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+                      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
                     }}
-                  />
+                  >
+                    {item.category}
+                  </Typography>
                   {item.shortcut && (
-                    <Chip
-                      size="small"
-                      label={item.shortcut}
+                    <Box
+                      component="kbd"
                       sx={{
-                        fontSize: '0.62rem',
-                        fontFamily: 'monospace',
-                        height: 18,
+                        px: 0.65,
+                        py: 0.15,
+                        fontSize: '0.65rem',
+                        fontFamily: MONO_FONT_FAMILY,
+                        fontWeight: 500,
                         borderRadius: 1,
-                        bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
+                        border: `1px solid ${theme.palette.divider}`,
+                        bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.04)',
+                        color: 'text.secondary',
                       }}
-                    />
+                    >
+                      {item.shortcut}
+                    </Box>
                   )}
                 </Box>
               </Paper>
@@ -557,20 +583,25 @@ export function CommandPalette({
       {/* FOOTER HELPER */}
       <Box
         sx={{
-          p: 1.2,
+          py: 1,
           px: 2,
           borderTop: `1px solid ${theme.palette.divider}`,
-          bgcolor: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.6)',
+          bgcolor: isDark ? '#0c0f14' : '#f6f7f9',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
         }}
       >
-        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-          Navigate with <strong style={{ color: isDark ? '#fff' : '#000' }}>↑ ↓</strong> • Select with <strong style={{ color: isDark ? '#fff' : '#000' }}>Enter</strong>
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-          NextKube Universal Omnibar
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+            Use ↑ ↓ to navigate
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+            Enter to open
+          </Typography>
+        </Box>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', fontFamily: MONO_FONT_FAMILY }}>
+          {filteredItems.length} results
         </Typography>
       </Box>
     </Dialog>

@@ -31,6 +31,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AttachedClusterPayload, ClusterConnectionTestResult } from '../types/fleet.types';
 import { useCluster } from '../context/cluster-context';
 import { logout } from '../hooks/use-auth';
+import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
 
 export function NoClusterView() {
   const router = useRouter();
@@ -186,16 +187,16 @@ export function NoClusterView() {
   }, [clusterName, kubeconfigRaw]);
 
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: isDark ? '#0b0f19' : '#f8fafc' }}>
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       {/* Top Header */}
       <Box
         component="header"
         sx={{
-          py: 1.5,
+          py: 1.25,
           px: 3,
-          bgcolor: isDark ? '#0f172a' : '#ffffff',
+          bgcolor: 'background.paper',
           borderBottom: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0',
+          borderColor: 'divider',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -204,50 +205,44 @@ export function NoClusterView() {
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Chip
-            label="No Cluster Connected"
+            label="No cluster connected"
             size="small"
             color="warning"
             variant="outlined"
-            sx={{ fontWeight: 700, height: 24, fontSize: '0.72rem', borderRadius: 1.5 }}
+            sx={{ fontWeight: 600, height: 24, fontSize: '0.72rem', borderRadius: 1.5 }}
           />
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
           <Button
             variant="outlined"
             size="small"
             startIcon={<SettingsIcon sx={{ fontSize: '1rem !important' }} />}
             onClick={() => router.push('/settings')}
             sx={{
-              fontWeight: 650,
+              fontWeight: 500,
               fontSize: '0.78rem',
-              borderRadius: 2,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
-              color: isDark ? '#f8fafc' : '#0f172a',
-              textTransform: 'none',
-              height: 28,
+              borderRadius: 1.5,
+              borderColor: 'divider',
+              color: 'text.primary',
+              height: 30,
               px: 1.5,
-              bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#f1f5f9',
-              '&:hover': {
-                borderColor: 'primary.main',
-                bgcolor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#e2e8f0',
-                color: 'primary.main',
-              },
             }}
           >
             Settings
           </Button>
 
-          <Tooltip title="Sign Out of NextKube">
+          <Tooltip title="Sign out of NextKube">
             <IconButton
+              aria-label="Sign out of NextKube"
               onClick={() => logout()}
               size="small"
               sx={{
                 border: '1px solid',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
-                borderRadius: 2,
-                p: 0.8,
-                color: isDark ? '#94a3b8' : '#64748b',
+                borderColor: 'divider',
+                borderRadius: 1.5,
+                p: 0.7,
+                color: 'text.secondary',
                 '&:hover': { color: 'error.main', borderColor: 'error.main' },
               }}
             >
@@ -263,79 +258,77 @@ export function NoClusterView() {
           elevation={0}
           sx={{
             width: '100%',
-            maxWidth: 780,
+            maxWidth: 740,
             p: { xs: 3, sm: 4 },
-            borderRadius: 3,
-            bgcolor: isDark ? '#0f172a' : '#ffffff',
-            backgroundImage: isDark ? 'linear-gradient(to bottom, #111827, #0b0f19)' : 'none',
-            border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid #e2e8f0',
+            borderRadius: 2.5,
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.1)',
             boxShadow: isDark
-              ? '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
-              : '0 20px 45px -10px rgba(15, 23, 42, 0.08)',
+              ? '0 24px 48px -12px rgba(0, 0, 0, 0.6)'
+              : '0 18px 36px -12px rgba(15, 23, 42, 0.08)',
           }}
         >
           {/* Header */}
-          <Box sx={{ textAlign: 'center', mb: 3.5 }}>
-            <Box
-              sx={{
-                width: 56,
-                height: 56,
-                borderRadius: 3,
-                bgcolor: isDark ? 'rgba(56, 189, 248, 0.12)' : 'rgba(2, 132, 199, 0.1)',
-                border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid rgba(2, 132, 199, 0.25)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                mb: 1.5,
-              }}
-            >
-              <HubIcon sx={{ color: isDark ? '#38bdf8' : '#0284c7', fontSize: 32 }} />
+          <Box sx={{ mb: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
+              <Box
+                sx={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 2,
+                  bgcolor: isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(37, 99, 235, 0.08)',
+                  border: '1px solid',
+                  borderColor: isDark ? 'rgba(59, 130, 246, 0.25)' : 'rgba(37, 99, 235, 0.2)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <HubIcon sx={{ color: 'primary.main', fontSize: 22 }} />
+              </Box>
+              <Box>
+                <Typography variant="h5" sx={{ fontWeight: 600, color: 'text.primary', letterSpacing: '-0.02em' }}>
+                  Connect a Kubernetes Cluster
+                </Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+                  Provide a <code style={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 600 }}>kubeconfig</code> file or paste YAML to inspect workloads, nodes, and logs.
+                </Typography>
+              </Box>
             </Box>
-            <Typography variant="h5" sx={{ fontWeight: 800, color: isDark ? '#f8fafc' : '#0f172a', letterSpacing: '-0.02em', mb: 0.8 }}>
-              No Kubernetes Cluster Connected
-            </Typography>
-            <Typography variant="body2" sx={{ color: isDark ? '#94a3b8' : '#64748b', maxWidth: 540, mx: 'auto', lineHeight: 1.6 }}>
-              Connect your Kubernetes cluster using your <code style={{ color: isDark ? '#38bdf8' : '#0284c7', fontWeight: 600 }}>kubeconfig</code> file to begin monitoring pods, deployments, nodes, and managing cluster workloads.
-            </Typography>
           </Box>
 
           {/* Form Fields */}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '2fr 1fr' }, gap: 2 }}>
               <TextField
                 label="Cluster Name"
-                placeholder="e.g. Production-Cluster"
+                placeholder="e.g. production-us-east"
                 size="small"
                 required
                 value={clusterName}
                 onChange={(e) => setClusterName(e.target.value)}
                 slotProps={{
-                  inputLabel: {
-                    sx: { color: isDark ? '#94a3b8' : '#64748b' },
-                  },
                   input: {
                     sx: {
-                      color: isDark ? '#f8fafc' : '#0f172a',
-                      bgcolor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
-                      borderRadius: 2,
+                      bgcolor: isDark ? '#0a0c10' : '#f9fafb',
+                      borderRadius: 1.5,
                     },
                   },
                 }}
               />
 
               <FormControl size="small">
-                <InputLabel id="provider-select-label" sx={{ color: isDark ? '#94a3b8' : '#64748b' }}>
-                  Provider
-                </InputLabel>
+                <InputLabel id="provider-select-label">Provider</InputLabel>
                 <Select
                   labelId="provider-select-label"
                   value={provider}
                   label="Provider"
                   onChange={(e) => setProvider(e.target.value as any)}
                   sx={{
-                    color: isDark ? '#f8fafc' : '#0f172a',
-                    bgcolor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
-                    borderRadius: 2,
+                    bgcolor: isDark ? '#0a0c10' : '#f9fafb',
+                    borderRadius: 1.5,
                   }}
                 >
                   <MenuItem value="GCP">GCP (GKE)</MenuItem>
@@ -354,36 +347,39 @@ export function NoClusterView() {
             <Box
               component="label"
               sx={{
-                p: 3,
-                borderRadius: 2.5,
-                border: isDark ? '1.5px dashed rgba(56, 189, 248, 0.35)' : '1.5px dashed rgba(2, 132, 199, 0.4)',
-                bgcolor: isDark ? 'rgba(56, 189, 248, 0.03)' : 'rgba(2, 132, 199, 0.03)',
+                p: 2.75,
+                borderRadius: 2,
+                border: '1.5px dashed',
+                borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : 'rgba(37, 99, 235, 0.35)',
+                bgcolor: isDark ? 'rgba(59, 130, 246, 0.04)' : 'rgba(37, 99, 235, 0.03)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexDirection: 'column',
                 cursor: 'pointer',
-                transition: 'all 0.2s ease',
-                '&:hover': {
-                  borderColor: isDark ? '#38bdf8' : '#0284c7',
-                  bgcolor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)',
+                transition: `border-color 150ms ${EASE_OUT}, background-color 150ms ${EASE_OUT}`,
+                '@media (hover: hover) and (pointer: fine)': {
+                  '&:hover': {
+                    borderColor: 'primary.main',
+                    bgcolor: isDark ? 'rgba(59, 130, 246, 0.08)' : 'rgba(37, 99, 235, 0.06)',
+                  },
                 },
               }}
             >
               <input type="file" accept=".yaml,.yml,.conf" hidden onChange={handleFileUpload} />
-              <CloudUploadIcon sx={{ color: isDark ? '#38bdf8' : '#0284c7', fontSize: 36, mb: 1 }} />
-              <Typography variant="body2" sx={{ fontWeight: 700, color: isDark ? '#f8fafc' : '#0f172a', mb: 0.3 }}>
-                {kubeconfigFileName ? `Selected: ${kubeconfigFileName}` : 'Drop .kube/config file here, or click to browse'}
+              <CloudUploadIcon sx={{ color: 'primary.main', fontSize: 32, mb: 0.75 }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary', mb: 0.25 }}>
+                {kubeconfigFileName ? `Selected: ${kubeconfigFileName}` : 'Drop .kube/config here or click to browse'}
               </Typography>
-              <Typography variant="caption" sx={{ color: isDark ? '#94a3b8' : '#64748b' }}>
-                Supports standard Kubernetes config files (.yaml, .yml, .conf)
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                Supports .yaml, .yml, and .conf kubeconfig files
               </Typography>
             </Box>
 
             {/* Context Selector if multiple contexts found */}
             {parsedContexts.length > 0 && (
               <FormControl size="small" fullWidth>
-                <InputLabel id="context-select-label" sx={{ color: isDark ? '#94a3b8' : '#64748b' }}>
+                <InputLabel id="context-select-label">
                   Select Context ({parsedContexts.length} detected)
                 </InputLabel>
                 <Select
@@ -392,9 +388,8 @@ export function NoClusterView() {
                   label={`Select Context (${parsedContexts.length} detected)`}
                   onChange={(e) => setSelectedContext(e.target.value)}
                   sx={{
-                    color: isDark ? '#f8fafc' : '#0f172a',
-                    bgcolor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
-                    borderRadius: 2,
+                    bgcolor: isDark ? '#0a0c10' : '#f9fafb',
+                    borderRadius: 1.5,
                   }}
                 >
                   {parsedContexts.map((ctx) => (
@@ -408,8 +403,8 @@ export function NoClusterView() {
 
             {/* Raw YAML Paste Area */}
             <Box>
-              <Typography variant="caption" sx={{ color: isDark ? '#94a3b8' : '#64748b', fontWeight: 600, mb: 0.5, display: 'block' }}>
-                Or paste Kubeconfig YAML text:
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, mb: 0.6, display: 'block' }}>
+                Or paste kubeconfig YAML
               </Typography>
               <TextField
                 fullWidth
@@ -437,11 +432,10 @@ users:
                 slotProps={{
                   input: {
                     sx: {
-                      fontFamily: 'monospace',
-                      fontSize: '0.8rem',
-                      color: isDark ? '#f8fafc' : '#0f172a',
-                      bgcolor: isDark ? 'rgba(15, 23, 42, 0.7)' : '#f8fafc',
-                      borderRadius: 2,
+                      fontFamily: MONO_FONT_FAMILY,
+                      fontSize: '0.78rem',
+                      bgcolor: isDark ? '#0a0c10' : '#f9fafb',
+                      borderRadius: 1.5,
                     },
                   },
                 }}
@@ -457,21 +451,22 @@ users:
                     icon={<CheckCircleIcon fontSize="inherit" />}
                     sx={{
                       bgcolor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
-                      color: isDark ? '#34d399' : '#059669',
-                      border: isDark ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid #a7f3d0',
-                      borderRadius: 2,
+                      color: isDark ? '#34d399' : '#047857',
+                      border: '1px solid',
+                      borderColor: isDark ? 'rgba(16, 185, 129, 0.25)' : '#a7f3d0',
+                      borderRadius: 1.5,
                     }}
                   >
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      Pre-flight Connection Successful!
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      Connection verified
                     </Typography>
-                    <Box sx={{ display: 'flex', gap: 1.5, mt: 0.5, flexWrap: 'wrap' }}>
+                    <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
                       {testResult.version && <Chip label={`K8s ${testResult.version}`} size="small" color="success" />}
                       {testResult.nodeCount !== undefined && (
-                        <Chip label={`${testResult.nodeCount} Node${testResult.nodeCount === 1 ? '' : 's'}`} size="small" color="success" />
+                        <Chip label={`${testResult.nodeCount} ${testResult.nodeCount === 1 ? 'node' : 'nodes'}`} size="small" color="success" />
                       )}
                       {testResult.latencyMs !== undefined && (
-                        <Chip label={`${testResult.latencyMs}ms latency`} size="small" variant="outlined" sx={{ color: isDark ? '#34d399' : '#059669' }} />
+                        <Chip label={`${testResult.latencyMs}ms latency`} size="small" variant="outlined" />
                       )}
                     </Box>
                   </Alert>
@@ -481,13 +476,14 @@ users:
                     icon={<ErrorIcon fontSize="inherit" />}
                     sx={{
                       bgcolor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fef2f2',
-                      color: isDark ? '#f87171' : '#dc2626',
-                      border: isDark ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid #fecaca',
-                      borderRadius: 2,
+                      color: isDark ? '#f87171' : '#b91c1c',
+                      border: '1px solid',
+                      borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#fecaca',
+                      borderRadius: 1.5,
                     }}
                   >
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      Connection Failed
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      Connection failed
                     </Typography>
                     <Typography variant="caption">{testResult.error}</Typography>
                   </Alert>
@@ -500,9 +496,10 @@ users:
                 severity="error"
                 sx={{
                   bgcolor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fef2f2',
-                  color: isDark ? '#f87171' : '#dc2626',
-                  border: isDark ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid #fecaca',
-                  borderRadius: 2,
+                  color: isDark ? '#f87171' : '#b91c1c',
+                  border: '1px solid',
+                  borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#fecaca',
+                  borderRadius: 1.5,
                 }}
               >
                 {errorMessage}
@@ -510,27 +507,19 @@ users:
             )}
 
             {/* Action Buttons */}
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, mt: 1 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.5, mt: 0.5 }}>
               <Button
                 variant="outlined"
-                color="info"
                 onClick={handleTestConnection}
                 disabled={testing || !isFormValid}
-                startIcon={testing ? <CircularProgress size={16} color="inherit" /> : <NetworkCheckIcon />}
+                startIcon={testing ? <CircularProgress size={15} color="inherit" /> : <NetworkCheckIcon />}
                 sx={{
-                  borderColor: isDark ? 'rgba(56, 189, 248, 0.4)' : '#0284c7',
-                  color: isDark ? '#38bdf8' : '#0284c7',
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  px: 2.5,
-                  '&:hover': {
-                    borderColor: isDark ? '#38bdf8' : '#0369a1',
-                    bgcolor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)',
-                  },
+                  fontWeight: 500,
+                  borderRadius: 1.5,
+                  px: 2.25,
                 }}
               >
-                {testing ? 'Testing Connectivity...' : 'Test Connection'}
+                {testing ? 'Testing connection...' : 'Test connection'}
               </Button>
 
               <Button
@@ -538,19 +527,14 @@ users:
                 color="primary"
                 onClick={handleSaveCluster}
                 disabled={saving || !isFormValid}
-                startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <HubIcon />}
+                startIcon={saving ? <CircularProgress size={15} color="inherit" /> : <HubIcon />}
                 sx={{
-                  bgcolor: '#0284c7',
-                  color: '#ffffff',
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  px: 3,
-                  boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-                  '&:hover': { bgcolor: '#0369a1' },
+                  fontWeight: 600,
+                  borderRadius: 1.5,
+                  px: 2.75,
                 }}
               >
-                {saving ? 'Connecting...' : 'Connect Cluster'}
+                {saving ? 'Connecting...' : 'Connect cluster'}
               </Button>
             </Box>
           </Box>
