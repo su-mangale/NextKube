@@ -32,11 +32,12 @@ import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutl
 import jsyaml from 'js-yaml';
 import { useQueryClient } from '@tanstack/react-query';
 import { AttachedClusterPayload, ClusterConnectionTestResult } from '../types/fleet.types';
-import { useCluster } from '../context/cluster-context';
+import { useCluster, type ClusterInfo } from '../context/cluster-context';
 import { useColorMode } from '../theme/theme-registry';
 import { logout } from '../hooks/use-auth';
 import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
 import { StatusBadge } from './StatusBadge';
+import { connectClusterRequest, testClusterConnectionRequest } from '../utils/cluster-api';
 
 export function NoClusterView() {
   const router = useRouter();
@@ -58,6 +59,7 @@ export function NoClusterView() {
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<ClusterConnectionTestResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
   const handleKubeconfigChange = (yamlText: string) => {
     setKubeconfigRaw(yamlText);
@@ -104,6 +106,7 @@ export function NoClusterView() {
     setTesting(true);
     setTestResult(null);
     setErrorMessage(null);
+    setWarningMessage(null);
 
     const payload: Partial<AttachedClusterPayload> = {
       method: 'kubeconfig',
@@ -112,16 +115,10 @@ export function NoClusterView() {
     };
 
     try {
-      const res = await fetch('/api/clusters/test-connection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data: ClusterConnectionTestResult = await res.json();
+      const { ok, data } = await testClusterConnectionRequest(payload);
       setTestResult(data);
 
-      if (!res.ok || !data.success) {
+      if (!ok || !data.success) {
         setErrorMessage(data.error || 'Connection check failed. Verify cluster connectivity and credentials.');
       }
     } catch (err: any) {
@@ -144,6 +141,7 @@ export function NoClusterView() {
 
     setSaving(true);
     setErrorMessage(null);
+    setWarningMessage(null);
 
     const payload: AttachedClusterPayload = {
       name: clusterName.trim(),
@@ -158,23 +156,27 @@ export function NoClusterView() {
     };
 
     try {
-      const res = await fetch('/api/clusters/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      const { ok, data } = await connectClusterRequest(payload);
+      if (!ok || !data.success) {
         setErrorMessage(data.error || 'Failed to save cluster to NextKube vault.');
         return;
       }
 
-      attachCluster(payload);
+      if (data.warning) {
+        setWarningMessage(data.warning);
+      }
+
+      const fallbackCluster = attachCluster(payload);
+      const savedCluster = data.cluster || fallbackCluster;
+      queryClient.setQueryData<ClusterInfo[]>(['clustersList'], (prev = []) => {
+        const filtered = prev.filter((c) => c.id !== savedCluster.id);
+        return [...filtered, savedCluster];
+      });
       await queryClient.invalidateQueries({ queryKey: ['clustersList'] });
-      const targetId = data.cluster?.id || clusterName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+      const targetId = savedCluster.id;
       setActiveClusterId(targetId);
-      window.location.href = `/clusters/${targetId}`;
+      router.replace(`/clusters/${targetId}`);
     } catch (err: any) {
       setErrorMessage(err.message || 'Error saving cluster to vault.');
     } finally {
@@ -615,6 +617,12 @@ current-context: default`}
                       <Typography variant="caption">{testResult.error}</Typography>
                     </Alert>
                   )
+                )}
+
+                {warningMessage && (
+                  <Alert severity="warning" sx={{ borderRadius: 1.75 }}>
+                    {warningMessage}
+                  </Alert>
                 )}
 
                 {errorMessage && !testResult && (

@@ -1,26 +1,33 @@
-import fs from 'fs';
-import path from 'path';
-import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
+import * as k8s from '@kubernetes/client-node';
+import { getClusterApiClients, formatAge } from './k8s-client';
 
-// ==========================================
-// FluxCD & Native GitOps Types
-// ==========================================
+const K8S_GITOPS_TIMEOUT_MS = 8000;
+
+export interface FluxCondition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransitionTime?: string;
+}
 
 export interface FluxGitRepository {
   id: string;
   name: string;
   namespace: string;
   url: string;
-  branch: string;
+  branch?: string;
   tag?: string;
   semver?: string;
-  secretRef?: string;
   interval: string;
+  latestCommitSha: string;
+  latestCommitMsg: string;
+  artifactDigest?: string;
+  artifactTimestamp?: string;
   ready: boolean;
-  statusMessage: string;
-  artifactRevision?: string;
-  lastReconciledAt: string;
   suspended: boolean;
+  statusMessage: string;
+  age: string;
 }
 
 export interface FluxOCIRepository {
@@ -29,28 +36,30 @@ export interface FluxOCIRepository {
   namespace: string;
   url: string;
   tag?: string;
-  digest?: string;
-  secretRef?: string;
+  semver?: string;
   interval: string;
+  latestDigest: string;
+  artifactTimestamp?: string;
   ready: boolean;
-  statusMessage: string;
-  lastReconciledAt: string;
   suspended: boolean;
+  statusMessage: string;
+  age: string;
 }
 
 export interface FluxBucket {
   id: string;
   name: string;
   namespace: string;
-  endpoint: string;
   bucketName: string;
-  provider: 'generic' | 'aws' | 'gcp' | 'azure' | 'minio';
-  secretRef?: string;
+  endpoint: string;
+  provider: 'generic' | 'aws' | 'gcp' | 'azure';
   interval: string;
+  latestRevision: string;
+  artifactTimestamp?: string;
   ready: boolean;
-  statusMessage: string;
-  lastReconciledAt: string;
   suspended: boolean;
+  statusMessage: string;
+  age: string;
 }
 
 export interface FluxHelmRepository {
@@ -59,47 +68,54 @@ export interface FluxHelmRepository {
   namespace: string;
   url: string;
   type: 'default' | 'oci';
-  secretRef?: string;
   interval: string;
+  indexRevision: string;
   ready: boolean;
-  statusMessage: string;
-  lastReconciledAt: string;
   suspended: boolean;
+  statusMessage: string;
+  age: string;
 }
 
 export interface FluxKustomization {
   id: string;
   name: string;
   namespace: string;
-  sourceKind: 'GitRepository' | 'OCIRepository' | 'Bucket';
-  sourceName: string;
+  sourceRef: { kind: 'GitRepository' | 'OCIRepository' | 'Bucket'; name: string; namespace?: string };
   path: string;
-  prune: boolean;
-  targetNamespace?: string;
+  targetNamespace: string;
   interval: string;
-  retryInterval?: string;
-  ready: boolean;
-  statusMessage: string;
+  prune: boolean;
+  force: boolean;
+  dependsOn?: string[];
   lastAppliedRevision: string;
-  lastAttemptedRevision?: string;
+  lastAttemptedRevision: string;
+  lastAppliedAt: string;
+  ready: boolean;
   suspended: boolean;
-  lastReconciledAt: string;
+  statusMessage: string;
+  inventoryCount: number;
+  age: string;
 }
 
 export interface FluxHelmRelease {
   id: string;
   name: string;
   namespace: string;
-  chartSourceKind: 'HelmRepository' | 'GitRepository' | 'OCIRepository';
-  chartSourceName: string;
-  chart: string;
-  version: string;
-  targetNamespace?: string;
+  chartName: string;
+  chartVersion: string;
+  sourceRef: { kind: 'HelmRepository' | 'GitRepository' | 'Bucket'; name: string; namespace?: string };
+  targetNamespace: string;
   interval: string;
+  currentRevision: number;
+  lastAppliedRevision: string;
+  lastAppliedAt: string;
+  storageNamespace: string;
+  upgradeRetries: number;
+  valuesSummary: string;
   ready: boolean;
-  statusMessage: string;
   suspended: boolean;
-  lastReconciledAt: string;
+  statusMessage: string;
+  age: string;
 }
 
 export interface FluxImageRepository {
@@ -108,9 +124,10 @@ export interface FluxImageRepository {
   namespace: string;
   image: string;
   interval: string;
-  scanStatus: 'OK' | 'Scanning' | 'Failed';
-  lastScannedAt: string;
-  scannedTagsCount: number;
+  lastScanTime: string;
+  tagsCount: number;
+  ready: boolean;
+  suspended: boolean;
 }
 
 export interface FluxImagePolicy {
@@ -118,10 +135,9 @@ export interface FluxImagePolicy {
   name: string;
   namespace: string;
   imageRepoRef: string;
-  policyType: 'semver' | 'numerical' | 'regex';
-  range: string;
-  selectedTag: string;
-  lastEvaluatedAt: string;
+  policyRule: string;
+  latestImage: string;
+  ready: boolean;
 }
 
 export interface FluxImageUpdateAutomation {
@@ -137,8 +153,21 @@ export interface FluxImageUpdateAutomation {
   lastRunAt: string;
 }
 
+export interface FluxControllerStatus {
+  name: string;
+  namespace: string;
+  ready: boolean;
+  version: string;
+  status: string;
+  objects: string;
+}
+
 export interface FluxClusterState {
   clusterId: string;
+  fluxInstalled: boolean;
+  lastSyncedAt: string;
+  error?: string;
+  controllers: FluxControllerStatus[];
   gitRepositories: FluxGitRepository[];
   ociRepositories: FluxOCIRepository[];
   buckets: FluxBucket[];
@@ -150,16 +179,35 @@ export interface FluxClusterState {
   imageUpdateAutomations: FluxImageUpdateAutomation[];
 }
 
+export interface GitOpsSyncHistoryItem {
+  id: string;
+  commitSha: string;
+  commitMessage: string;
+  author: string;
+  syncedAt: string;
+  status: 'SUCCESS' | 'FAILED' | 'IN_PROGRESS';
+  duration: string;
+}
+
+export interface GitOpsDiffItem {
+  kind: string;
+  name: string;
+  namespace: string;
+  status: 'SYNCED' | 'DRIFTED' | 'MISSING';
+  liveYaml: string;
+  gitYaml: string;
+}
+
 export interface GitOpsApp {
   id: string;
-  name: string;
   clusterId: string;
+  name: string;
   repoUrl: string;
   targetRevision: string;
   path: string;
   destinationNamespace: string;
-  syncStatus: 'Synced' | 'OutOfSync' | 'Syncing' | 'Unknown';
-  healthStatus: 'Healthy' | 'Progressing' | 'Degraded' | 'Suspended';
+  syncStatus: 'Synced' | 'OutOfSync' | 'Progressing';
+  healthStatus: 'Healthy' | 'Degraded' | 'Missing';
   autoSync: boolean;
   selfHeal: boolean;
   autoPrune: boolean;
@@ -171,587 +219,932 @@ export interface GitOpsApp {
     date: string;
   };
   liveResourcesCount: number;
-  syncHistory: Array<{
-    id: string;
-    commitSha: string;
-    commitMessage: string;
-    author: string;
-    syncedAt: string;
-    status: 'SUCCESS' | 'FAILED';
-    duration: string;
-  }>;
+  syncHistory: GitOpsSyncHistoryItem[];
+  diffItems?: GitOpsDiffItem[];
 }
 
-const VAULT_DIR = path.join(process.cwd(), '.nextkube');
-const GITOPS_FILE = path.join(VAULT_DIR, 'gitops.json');
-const FLUX_FILE = path.join(VAULT_DIR, 'flux-state.json');
-const SECRET_KEY = 'gitops.json';
-const FLUX_SECRET_KEY = 'flux-state.json';
+export interface CreateFluxSourceInput {
+  sourceType: 'GitRepository' | 'OCIRepository' | 'Bucket' | 'HelmRepository';
+  name: string;
+  namespace?: string;
+  url: string;
+  branch?: string;
+  interval?: string;
+}
 
-function ensureDir() {
-  if (!fs.existsSync(VAULT_DIR)) {
-    fs.mkdirSync(VAULT_DIR, { recursive: true, mode: 0o700 });
+interface CrdSpec {
+  group: string;
+  versions: string[];
+  plural: string;
+  apiKind: string;
+}
+
+const FLUX_CRD_SPECS: Record<string, CrdSpec> = {
+  GitRepository: {
+    group: 'source.toolkit.fluxcd.io',
+    versions: ['v1', 'v1beta2', 'v1beta1'],
+    plural: 'gitrepositories',
+    apiKind: 'GitRepository',
+  },
+  OCIRepository: {
+    group: 'source.toolkit.fluxcd.io',
+    versions: ['v1beta2', 'v1'],
+    plural: 'ocirepositories',
+    apiKind: 'OCIRepository',
+  },
+  Bucket: {
+    group: 'source.toolkit.fluxcd.io',
+    versions: ['v1beta2', 'v1', 'v1beta1'],
+    plural: 'buckets',
+    apiKind: 'Bucket',
+  },
+  HelmRepository: {
+    group: 'source.toolkit.fluxcd.io',
+    versions: ['v1', 'v1beta2', 'v1beta1'],
+    plural: 'helmrepositories',
+    apiKind: 'HelmRepository',
+  },
+  Kustomization: {
+    group: 'kustomize.toolkit.fluxcd.io',
+    versions: ['v1', 'v1beta2', 'v1beta1'],
+    plural: 'kustomizations',
+    apiKind: 'Kustomization',
+  },
+  HelmRelease: {
+    group: 'helm.toolkit.fluxcd.io',
+    versions: ['v2', 'v2beta2', 'v2beta1'],
+    plural: 'helmreleases',
+    apiKind: 'HelmRelease',
+  },
+  ImageRepository: {
+    group: 'image.toolkit.fluxcd.io',
+    versions: ['v1beta2', 'v1beta1'],
+    plural: 'imagerepositories',
+    apiKind: 'ImageRepository',
+  },
+  ImagePolicy: {
+    group: 'image.toolkit.fluxcd.io',
+    versions: ['v1beta2', 'v1beta1'],
+    plural: 'imagepolicies',
+    apiKind: 'ImagePolicy',
+  },
+  ImageUpdateAutomation: {
+    group: 'image.toolkit.fluxcd.io',
+    versions: ['v1beta2', 'v1beta1'],
+    plural: 'imageupdateautomations',
+    apiKind: 'ImageUpdateAutomation',
+  },
+};
+
+function withTimeout<T>(promise: Promise<T>, label: string, ms = K8S_GITOPS_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Timed out after ${Math.round(ms / 1000)}s querying ${label}`));
+    }, ms);
+    promise
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+function getHttpCode(err: any): number | undefined {
+  return err?.code ?? err?.statusCode ?? err?.response?.statusCode;
+}
+
+function parseCondition(statusObj: any): {
+  ready: boolean;
+  message: string;
+  lastTransitionTime?: string;
+} {
+  const conditions: FluxCondition[] = Array.isArray(statusObj?.conditions) ? statusObj.conditions : [];
+  const readyCond = conditions.find((c) => c.type === 'Ready') || conditions[0];
+  if (!readyCond) {
+    return {
+      ready: false,
+      message: 'Awaiting initial controller reconciliation',
+    };
   }
-}
-
-// Default bootstrap FluxCD environment for cluster
-export function getDefaultFluxState(clusterId = 'default-local'): FluxClusterState {
-  const now = new Date().toISOString();
   return {
-    clusterId,
-    gitRepositories: [
-      {
-        id: 'flux-git-infra',
-        name: 'fleet-infra',
-        namespace: 'flux-system',
-        url: 'https://github.com/nextkube/fleet-infrastructure.git',
-        branch: 'main',
-        secretRef: 'github-deploy-token',
-        interval: '1m',
-        ready: true,
-        statusMessage: 'Stored artifact for revision main@sha1:7a9b1c2',
-        artifactRevision: 'main@sha1:7a9b1c2',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-      {
-        id: 'flux-git-apps',
-        name: 'app-workloads',
-        namespace: 'flux-system',
-        url: 'https://github.com/nextkube/app-manifests.git',
-        branch: 'production',
-        secretRef: 'deploy-key-apps',
-        interval: '2m',
-        ready: true,
-        statusMessage: 'Stored artifact for revision production@sha1:d4e5f60',
-        artifactRevision: 'production@sha1:d4e5f60',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-    ],
-    ociRepositories: [
-      {
-        id: 'flux-oci-charts',
-        name: 'enterprise-charts',
-        namespace: 'flux-system',
-        url: 'oci://ghcr.io/nextkube/charts',
-        tag: 'latest',
-        digest: 'sha256:9f8e7d6c5b4a3',
-        secretRef: 'ghcr-cred',
-        interval: '5m',
-        ready: true,
-        statusMessage: 'Fetched artifact digest sha256:9f8e7d6c5b4a3',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-    ],
-    buckets: [
-      {
-        id: 'flux-bucket-artifacts',
-        name: 'build-artifacts',
-        namespace: 'flux-system',
-        endpoint: 's3.amazonaws.com',
-        bucketName: 'nextkube-gitops-manifests-prod',
-        provider: 'aws',
-        secretRef: 'aws-s3-creds',
-        interval: '10m',
-        ready: true,
-        statusMessage: 'Successfully connected and verified bucket integrity',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-    ],
-    helmRepositories: [
-      {
-        id: 'flux-helm-bitnami',
-        name: 'bitnami',
-        namespace: 'flux-system',
-        url: 'https://charts.bitnami.com/bitnami',
-        type: 'default',
-        interval: '1h',
-        ready: true,
-        statusMessage: 'Fetched 823 chart releases index',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-      {
-        id: 'flux-helm-ingress',
-        name: 'ingress-nginx',
-        namespace: 'flux-system',
-        url: 'https://kubernetes.github.io/ingress-nginx',
-        type: 'default',
-        interval: '2h',
-        ready: true,
-        statusMessage: 'Indexed chart releases',
-        lastReconciledAt: now,
-        suspended: false,
-      },
-    ],
-    kustomizations: [
-      {
-        id: 'flux-ks-infra',
-        name: 'cluster-controllers',
-        namespace: 'flux-system',
-        sourceKind: 'GitRepository',
-        sourceName: 'fleet-infra',
-        path: './infrastructure/controllers',
-        prune: true,
-        targetNamespace: 'kube-system',
-        interval: '5m',
-        retryInterval: '1m',
-        ready: true,
-        statusMessage: 'Applied revision: main@sha1:7a9b1c2',
-        lastAppliedRevision: 'main@sha1:7a9b1c2',
-        suspended: false,
-        lastReconciledAt: now,
-      },
-      {
-        id: 'flux-ks-apps',
-        name: 'production-workloads',
-        namespace: 'flux-system',
-        sourceKind: 'GitRepository',
-        sourceName: 'app-workloads',
-        path: './tenants/production',
-        prune: true,
-        targetNamespace: 'default',
-        interval: '2m',
-        ready: true,
-        statusMessage: 'Applied revision: production@sha1:d4e5f60',
-        lastAppliedRevision: 'production@sha1:d4e5f60',
-        suspended: false,
-        lastReconciledAt: now,
-      },
-    ],
-    helmReleases: [
-      {
-        id: 'flux-hr-ingress',
-        name: 'ingress-nginx',
-        namespace: 'ingress-nginx',
-        chartSourceKind: 'HelmRepository',
-        chartSourceName: 'ingress-nginx',
-        chart: 'ingress-nginx',
-        version: '4.8.x',
-        targetNamespace: 'ingress-nginx',
-        interval: '1h',
-        ready: true,
-        statusMessage: 'Release reconciliation succeeded: ingress-nginx-4.8.3',
-        suspended: false,
-        lastReconciledAt: now,
-      },
-      {
-        id: 'flux-hr-redis',
-        name: 'redis-ha',
-        namespace: 'default',
-        chartSourceKind: 'HelmRepository',
-        chartSourceName: 'bitnami',
-        chart: 'redis',
-        version: '18.x',
-        targetNamespace: 'default',
-        interval: '30m',
-        ready: true,
-        statusMessage: 'Helm install/upgrade complete (redis-18.2.1)',
-        suspended: false,
-        lastReconciledAt: now,
-      },
-    ],
-    imageRepositories: [
-      {
-        id: 'flux-img-repo-api',
-        name: 'api-service-image',
-        namespace: 'flux-system',
-        image: 'ghcr.io/nextkube/api-gateway',
-        interval: '1m',
-        scanStatus: 'OK',
-        lastScannedAt: now,
-        scannedTagsCount: 28,
-      },
-    ],
-    imagePolicies: [
-      {
-        id: 'flux-img-policy-api',
-        name: 'api-semver-policy',
-        namespace: 'flux-system',
-        imageRepoRef: 'api-service-image',
-        policyType: 'semver',
-        range: '^1.4.x',
-        selectedTag: 'v1.4.2',
-        lastEvaluatedAt: now,
-      },
-    ],
-    imageUpdateAutomations: [
-      {
-        id: 'flux-img-auto-prod',
-        name: 'prod-image-bump',
-        namespace: 'flux-system',
-        gitRepoRef: 'app-workloads',
-        updatePath: './tenants/production',
-        checkoutBranch: 'production',
-        commitMessage: 'chore(gitops): automated container image bump to {{range .Updated.Images}}{{.}}{{end}}',
-        lastPushedCommit: 'commit 8e9a1b2 pushed to origin/production',
-        suspended: false,
-        lastRunAt: now,
-      },
-    ],
+    ready: readyCond.status === 'True',
+    message: readyCond.message || readyCond.reason || (readyCond.status === 'True' ? 'Ready' : 'NotReady'),
+    lastTransitionTime: readyCond.lastTransitionTime,
   };
 }
 
-// Get Flux Cluster State
-export async function getFluxClusterState(clusterId = 'all'): Promise<FluxClusterState> {
-  ensureDir();
-  try {
-    const vaultData = await readKubeSecretKey(FLUX_SECRET_KEY);
-    if (vaultData) {
-      return JSON.parse(vaultData) as FluxClusterState;
-    }
-  } catch {
-    // fallback to disk
+function shortRevision(rev?: string): string {
+  if (!rev) return 'pending';
+  // Flux Git artifact revision format is often "<branch>@sha1:<hash>" or "sha256:<hash>"
+  const shaMatch = rev.match(/sha\d*:([a-zA-Z0-9]+)/);
+  if (shaMatch?.[1]) {
+    return shaMatch[1].slice(0, 12);
   }
+  if (rev.includes('@')) {
+    return rev.split('@')[1]?.slice(0, 12) || rev;
+  }
+  return rev.length > 24 ? rev.slice(0, 24) : rev;
+}
 
-  if (fs.existsSync(FLUX_FILE)) {
+async function listCustomResources(
+  customApi: k8s.CustomObjectsApi,
+  spec: CrdSpec
+): Promise<{ items: any[]; versionUsed: string | null; crdExists: boolean }> {
+  for (const version of spec.versions) {
     try {
-      const data = fs.readFileSync(FLUX_FILE, 'utf-8');
-      return JSON.parse(data) as FluxClusterState;
-    } catch {
-      // fallback to bootstrap
+      const res: any = await withTimeout(
+        customApi.listCustomObjectForAllNamespaces({
+          group: spec.group,
+          version,
+          resourcePlural: spec.plural,
+        }),
+        `${spec.group}/${version}/${spec.plural}`
+      );
+      const items = Array.isArray(res?.items) ? res.items : Array.isArray(res?.body?.items) ? res.body.items : [];
+      return { items, versionUsed: version, crdExists: true };
+    } catch (err: any) {
+      const code = getHttpCode(err);
+      if (code === 404) {
+        continue;
+      }
+      // 403 / timeout / network errors: log once cleanly and stop checking older versions
+      console.warn(`[FluxGitOps] Query ${spec.group}/${version}/${spec.plural} failed:`, err?.message || err);
+      return { items: [], versionUsed: null, crdExists: code === 403 };
     }
   }
-
-  const bootstrap = getDefaultFluxState(clusterId);
-  await saveFluxClusterState(clusterId, bootstrap);
-  return bootstrap;
+  return { items: [], versionUsed: null, crdExists: false };
 }
 
-// Save Flux Cluster State
-export async function saveFluxClusterState(clusterId: string, state: FluxClusterState): Promise<void> {
-  ensureDir();
-  const serialized = JSON.stringify(state, null, 2);
-  try {
-    fs.writeFileSync(FLUX_FILE, serialized, 'utf-8');
-  } catch (err) {
-    console.warn('[FluxCD] Could not write flux-state.json locally:', err);
+async function detectFluxControllers(
+  coreApi: k8s.CoreV1Api,
+  counts: {
+    sources: number;
+    kustomizations: number;
+    helmReleases: number;
+    imagePipelines: number;
   }
-  try {
-    await writeKubeSecretKey(FLUX_SECRET_KEY, serialized);
-  } catch (err) {
-    console.warn('[FluxCD] Could not replicate flux-state.json to vault:', err);
-  }
-}
-
-// Reconcile a Flux Resource
-export async function reconcileFluxResource(clusterId: string, kind: string, id: string): Promise<boolean> {
-  const state = await getFluxClusterState(clusterId);
-  const now = new Date().toISOString();
-  let found = false;
-
-  if (kind === 'GitRepository') {
-    const item = state.gitRepositories.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      item.statusMessage = `Reconciliation finished: fetched latest revision from branch ${item.branch}`;
-      found = true;
-    }
-  } else if (kind === 'OCIRepository') {
-    const item = state.ociRepositories.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      item.statusMessage = 'Verified artifact digest with remote OCI registry';
-      found = true;
-    }
-  } else if (kind === 'Bucket') {
-    const item = state.buckets.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      item.statusMessage = 'Bucket objects synced with in-cluster storage';
-      found = true;
-    }
-  } else if (kind === 'HelmRepository') {
-    const item = state.helmRepositories.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      item.statusMessage = 'Index updated successfully from remote repository';
-      found = true;
-    }
-  } else if (kind === 'Kustomization') {
-    const item = state.kustomizations.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      const newSha = Math.random().toString(16).substring(2, 9);
-      item.lastAppliedRevision = `main@sha1:${newSha}`;
-      item.statusMessage = `Applied manifests successfully (${item.lastAppliedRevision})`;
-      found = true;
-    }
-  } else if (kind === 'HelmRelease') {
-    const item = state.helmReleases.find((r) => r.id === id);
-    if (item) {
-      item.lastReconciledAt = now;
-      item.ready = true;
-      item.statusMessage = `Helm upgrade completed successfully (${item.chart}-${item.version})`;
-      found = true;
-    }
-  }
-
-  if (found) {
-    await saveFluxClusterState(clusterId, state);
-  }
-  return found;
-}
-
-// Toggle Suspend / Resume on a Flux Resource
-export async function toggleSuspendFluxResource(clusterId: string, kind: string, id: string): Promise<boolean> {
-  const state = await getFluxClusterState(clusterId);
-  let found = false;
-
-  const toggle = (item: { suspended: boolean; statusMessage: string }) => {
-    item.suspended = !item.suspended;
-    item.statusMessage = item.suspended ? 'Reconciliation is currently suspended by operator' : 'Reconciliation active';
-    found = true;
-  };
-
-  if (kind === 'GitRepository') {
-    const item = state.gitRepositories.find((r) => r.id === id);
-    if (item) toggle(item);
-  } else if (kind === 'OCIRepository') {
-    const item = state.ociRepositories.find((r) => r.id === id);
-    if (item) toggle(item);
-  } else if (kind === 'Bucket') {
-    const item = state.buckets.find((r) => r.id === id);
-    if (item) toggle(item);
-  } else if (kind === 'HelmRepository') {
-    const item = state.helmRepositories.find((r) => r.id === id);
-    if (item) toggle(item);
-  } else if (kind === 'Kustomization') {
-    const item = state.kustomizations.find((r) => r.id === id);
-    if (item) toggle(item);
-  } else if (kind === 'HelmRelease') {
-    const item = state.helmReleases.find((r) => r.id === id);
-    if (item) toggle(item);
-  }
-
-  if (found) {
-    await saveFluxClusterState(clusterId, state);
-  }
-  return found;
-}
-
-// Backwards-compatible GitOps Apps
-function getDefaultGitOpsApps(clusterId = 'default-local'): GitOpsApp[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: 'app-frontend-ui',
-      name: 'frontend-ui',
-      clusterId,
-      repoUrl: 'https://github.com/nextkube/gitops-deployments.git',
-      targetRevision: 'main',
-      path: 'manifests/production/frontend',
-      destinationNamespace: 'default',
-      syncStatus: 'Synced',
-      healthStatus: 'Healthy',
-      autoSync: true,
-      selfHeal: true,
-      autoPrune: false,
-      lastSyncedAt: now,
-      lastSyncedCommit: {
-        sha: 'a4b8c9d',
-        author: 'devops-bot',
-        message: 'chore(release): bump frontend container image to v1.4.2',
-        date: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-      },
-      liveResourcesCount: 4,
-      syncHistory: [
-        {
-          id: 'sync-1',
-          commitSha: 'a4b8c9d',
-          commitMessage: 'chore(release): bump frontend container image to v1.4.2',
-          author: 'devops-bot',
-          syncedAt: now,
-          status: 'SUCCESS',
-          duration: '3.2s',
-        },
-      ],
-    },
-    {
-      id: 'app-api-gateway',
-      name: 'api-gateway',
-      clusterId,
-      repoUrl: 'https://github.com/nextkube/gitops-deployments.git',
-      targetRevision: 'main',
-      path: 'manifests/production/gateway',
-      destinationNamespace: 'default',
-      syncStatus: 'OutOfSync',
-      healthStatus: 'Progressing',
-      autoSync: false,
-      selfHeal: false,
-      autoPrune: false,
-      lastSyncedAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-      lastSyncedCommit: {
-        sha: 'f1d3c2b',
-        author: 'infra-engineer',
-        message: 'fix(ingress): adjust rate-limiting and TLS cipher suites',
-        date: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-      },
-      liveResourcesCount: 6,
-      syncHistory: [
-        {
-          id: 'sync-3',
-          commitSha: 'f1d3c2b',
-          commitMessage: 'fix(ingress): adjust rate-limiting and TLS cipher suites',
-          author: 'infra-engineer',
-          syncedAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-          status: 'SUCCESS',
-          duration: '5.8s',
-        },
-      ],
-    },
-    {
-      id: 'app-monitoring',
-      name: 'monitoring-stack',
-      clusterId,
-      repoUrl: 'https://github.com/nextkube/gitops-deployments.git',
-      targetRevision: 'main',
-      path: 'charts/observability',
-      destinationNamespace: 'monitoring',
-      syncStatus: 'Synced',
-      healthStatus: 'Healthy',
-      autoSync: true,
-      selfHeal: true,
-      autoPrune: true,
-      lastSyncedAt: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
-      lastSyncedCommit: {
-        sha: '3c8e7a1',
-        author: 'platform-team',
-        message: 'perf: tune Prometheus retention to 30d',
-        date: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
-      },
-      liveResourcesCount: 12,
-      syncHistory: [
-        {
-          id: 'sync-4',
-          commitSha: '3c8e7a1',
-          commitMessage: 'perf: tune Prometheus retention to 30d',
-          author: 'platform-team',
-          syncedAt: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
-          status: 'SUCCESS',
-          duration: '8.4s',
-        },
-      ],
-    },
+): Promise<FluxControllerStatus[]> {
+  const knownControllers: Array<{ key: string; objectText: string }> = [
+    { key: 'source-controller', objectText: `${counts.sources} sources` },
+    { key: 'kustomize-controller', objectText: `${counts.kustomizations} kustomizations` },
+    { key: 'helm-controller', objectText: `${counts.helmReleases} releases` },
+    { key: 'image-reflector-controller', objectText: `${counts.imagePipelines} image scans` },
+    { key: 'image-automation-controller', objectText: `${counts.imagePipelines} automations` },
+    { key: 'notification-controller', objectText: 'Event & webhook alerts' },
   ];
+
+  try {
+    const podsRes = await withTimeout(coreApi.listPodForAllNamespaces({}), 'Flux controller pods');
+    const pods = podsRes.items || [];
+    const results: FluxControllerStatus[] = [];
+
+    for (const ctrl of knownControllers) {
+      const matchedPod = pods.find((p) => {
+        const podName = p.metadata?.name || '';
+        const appLabel = p.metadata?.labels?.app || p.metadata?.labels?.['app.kubernetes.io/name'] || '';
+        return podName.startsWith(`${ctrl.key}-`) || appLabel === ctrl.key;
+      });
+
+      if (!matchedPod) continue;
+
+      const container = matchedPod.spec?.containers?.[0];
+      const image = container?.image || '';
+      const tagMatch = image.match(/:([^:@]+)(?:@|$)/);
+      const version = tagMatch?.[1] || 'running';
+      const statuses = matchedPod.status?.containerStatuses || [];
+      const ready =
+        matchedPod.status?.phase === 'Running' &&
+        statuses.length > 0 &&
+        statuses.every((c) => c.ready);
+
+      results.push({
+        name: ctrl.key,
+        namespace: matchedPod.metadata?.namespace || 'flux-system',
+        ready,
+        version,
+        status: matchedPod.status?.phase || 'Unknown',
+        objects: ctrl.objectText,
+      });
+    }
+
+    return results;
+  } catch (err: any) {
+    console.warn('[FluxGitOps] Controller pod detection failed:', err?.message || err);
+    return [];
+  }
 }
 
-export async function getGitOpsApps(clusterId = 'all'): Promise<GitOpsApp[]> {
-  ensureDir();
-  try {
-    const vaultData = await readKubeSecretKey(SECRET_KEY);
-    if (vaultData) {
-      const apps = JSON.parse(vaultData) as GitOpsApp[];
-      if (clusterId && clusterId !== 'all') {
-        return apps.filter((a) => a.clusterId === clusterId || a.clusterId === 'all');
-      }
-      return apps;
-    }
-  } catch {
-    // fallback
+export async function getFluxClusterState(clusterId: string): Promise<FluxClusterState> {
+  const nowIso = new Date().toISOString();
+  const emptyState: FluxClusterState = {
+    clusterId,
+    fluxInstalled: false,
+    lastSyncedAt: nowIso,
+    controllers: [],
+    gitRepositories: [],
+    ociRepositories: [],
+    buckets: [],
+    helmRepositories: [],
+    kustomizations: [],
+    helmReleases: [],
+    imageRepositories: [],
+    imagePolicies: [],
+    imageUpdateAutomations: [],
+  };
+
+  const clients = getClusterApiClients(clusterId);
+  if (!clients) {
+    return {
+      ...emptyState,
+      error: `Cluster "${clusterId}" has no active Kubernetes credentials loaded in vault.`,
+    };
   }
 
-  if (fs.existsSync(GITOPS_FILE)) {
+  try {
+    const [
+      gitRes,
+      ociRes,
+      bucketRes,
+      helmRepoRes,
+      ksRes,
+      hrRes,
+      imgRepoRes,
+      imgPolicyRes,
+      imgAutoRes,
+    ] = await Promise.all([
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.GitRepository),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.OCIRepository),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.Bucket),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.HelmRepository),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.Kustomization),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.HelmRelease),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.ImageRepository),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.ImagePolicy),
+      listCustomResources(clients.customApi, FLUX_CRD_SPECS.ImageUpdateAutomation),
+    ]);
+
+    const gitRepositories: FluxGitRepository[] = gitRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'git-repo';
+      const cond = parseCondition(item.status);
+      const artifact = item.status?.artifact;
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        url: item.spec?.url || '',
+        branch: item.spec?.ref?.branch,
+        tag: item.spec?.ref?.tag,
+        semver: item.spec?.ref?.semver,
+        interval: item.spec?.interval || '1m',
+        latestCommitSha: shortRevision(artifact?.revision),
+        latestCommitMsg: cond.message,
+        artifactDigest: artifact?.digest,
+        artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const ociRepositories: FluxOCIRepository[] = ociRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'oci-repo';
+      const cond = parseCondition(item.status);
+      const artifact = item.status?.artifact;
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        url: item.spec?.url || '',
+        tag: item.spec?.ref?.tag,
+        semver: item.spec?.ref?.semver,
+        interval: item.spec?.interval || '5m',
+        latestDigest: shortRevision(artifact?.digest || artifact?.revision),
+        artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const buckets: FluxBucket[] = bucketRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'bucket';
+      const cond = parseCondition(item.status);
+      const artifact = item.status?.artifact;
+      const rawProv = item.spec?.provider;
+      const provider: FluxBucket['provider'] =
+        rawProv === 'aws' || rawProv === 'gcp' || rawProv === 'azure' ? rawProv : 'generic';
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        bucketName: item.spec?.bucketName || name,
+        endpoint: item.spec?.endpoint || '',
+        provider,
+        interval: item.spec?.interval || '5m',
+        latestRevision: shortRevision(artifact?.revision),
+        artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const helmRepositories: FluxHelmRepository[] = helmRepoRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'helm-repo';
+      const cond = parseCondition(item.status);
+      const artifact = item.status?.artifact;
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        url: item.spec?.url || '',
+        type: item.spec?.type === 'oci' ? 'oci' : 'default',
+        interval: item.spec?.interval || '10m',
+        indexRevision: shortRevision(artifact?.revision || artifact?.digest),
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const kustomizations: FluxKustomization[] = ksRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'kustomization';
+      const cond = parseCondition(item.status);
+      const srcRef = item.spec?.sourceRef || {};
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        sourceRef: {
+          kind:
+            srcRef.kind === 'OCIRepository' || srcRef.kind === 'Bucket'
+              ? srcRef.kind
+              : 'GitRepository',
+          name: srcRef.name || 'unknown',
+          namespace: srcRef.namespace || ns,
+        },
+        path: item.spec?.path || './',
+        targetNamespace: item.spec?.targetNamespace || ns,
+        interval: item.spec?.interval || '10m',
+        prune: Boolean(item.spec?.prune),
+        force: Boolean(item.spec?.force),
+        dependsOn: Array.isArray(item.spec?.dependsOn)
+          ? item.spec.dependsOn.map((d: any) => (d.namespace ? `${d.namespace}/${d.name}` : d.name)).filter(Boolean)
+          : undefined,
+        lastAppliedRevision: shortRevision(item.status?.lastAppliedRevision),
+        lastAttemptedRevision: shortRevision(item.status?.lastAttemptedRevision),
+        lastAppliedAt: cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso,
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        inventoryCount: Array.isArray(item.status?.inventory?.entries)
+          ? item.status.inventory.entries.length
+          : 0,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const helmReleases: FluxHelmRelease[] = hrRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'helm-release';
+      const cond = parseCondition(item.status);
+      const chartSpec = item.spec?.chart?.spec || {};
+      const srcRef = chartSpec.sourceRef || item.spec?.chartRef || {};
+      const historyList = Array.isArray(item.status?.history) ? item.status.history : [];
+      const latestHist = historyList[0];
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        chartName: chartSpec.chart || srcRef.name || name,
+        chartVersion: latestHist?.chartVersion || chartSpec.version || 'latest',
+        sourceRef: {
+          kind:
+            srcRef.kind === 'GitRepository' || srcRef.kind === 'Bucket'
+              ? srcRef.kind
+              : 'HelmRepository',
+          name: srcRef.name || 'unknown',
+          namespace: srcRef.namespace || ns,
+        },
+        targetNamespace: item.spec?.targetNamespace || item.spec?.releaseName || ns,
+        interval: item.spec?.interval || '10m',
+        currentRevision: Number(latestHist?.version || item.status?.lastReleaseRevision || historyList.length || 0),
+        lastAppliedRevision: String(
+          latestHist?.chartVersion || item.status?.lastAppliedRevision || 'pending'
+        ),
+        lastAppliedAt:
+          latestHist?.lastDeployed || cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso,
+        storageNamespace: item.spec?.storageNamespace || ns,
+        upgradeRetries: Number(item.spec?.upgrade?.remediation?.retries ?? 0),
+        valuesSummary: item.spec?.values
+          ? `${Object.keys(item.spec.values).length} custom keys`
+          : 'Default chart values',
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        age: formatAge(item.metadata?.creationTimestamp),
+      };
+    });
+
+    const imageRepositories: FluxImageRepository[] = imgRepoRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'image-repo';
+      const cond = parseCondition(item.status);
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        image: item.spec?.image || '',
+        interval: item.spec?.interval || '5m',
+        lastScanTime: item.status?.lastScanResult?.scanTime || cond.lastTransitionTime || nowIso,
+        tagsCount: Number(item.status?.lastScanResult?.tagCount ?? 0),
+        ready: cond.ready,
+        suspended: Boolean(item.spec?.suspend),
+      };
+    });
+
+    const imagePolicies: FluxImagePolicy[] = imgPolicyRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'image-policy';
+      const cond = parseCondition(item.status);
+      const policySpec = item.spec?.policy || {};
+      const policyRule = policySpec.semver?.range
+        ? `semver: ${policySpec.semver.range}`
+        : policySpec.alphabetical
+        ? `alphabetical (${policySpec.alphabetical.order || 'asc'})`
+        : policySpec.numerical
+        ? `numerical (${policySpec.numerical.order || 'asc'})`
+        : 'configured';
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        imageRepoRef: item.spec?.imageRepositoryRef?.name || 'unknown',
+        policyRule,
+        latestImage: item.status?.latestImage || 'pending',
+        ready: cond.ready,
+      };
+    });
+
+    const imageUpdateAutomations: FluxImageUpdateAutomation[] = imgAutoRes.items.map((item) => {
+      const ns = item.metadata?.namespace || 'flux-system';
+      const name = item.metadata?.name || 'image-update';
+      const cond = parseCondition(item.status);
+      return {
+        id: `${ns}/${name}`,
+        name,
+        namespace: ns,
+        gitRepoRef: item.spec?.sourceRef?.name || 'unknown',
+        updatePath: item.spec?.update?.path || './',
+        checkoutBranch: item.spec?.git?.checkout?.ref?.branch || 'main',
+        commitMessage: item.spec?.git?.commit?.messageTemplate || 'chore: update image tags',
+        lastPushedCommit: shortRevision(item.status?.lastPushCommit),
+        suspended: Boolean(item.spec?.suspend),
+        lastRunAt: item.status?.lastPushTime || cond.lastTransitionTime || nowIso,
+      };
+    });
+
+    const totalSources =
+      gitRepositories.length +
+      ociRepositories.length +
+      buckets.length +
+      helmRepositories.length;
+
+    const controllers = await detectFluxControllers(clients.coreApi, {
+      sources: totalSources,
+      kustomizations: kustomizations.length,
+      helmReleases: helmReleases.length,
+      imagePipelines: imageUpdateAutomations.length || imagePolicies.length,
+    });
+
+    const anyCrdExists =
+      gitRes.crdExists ||
+      ociRes.crdExists ||
+      bucketRes.crdExists ||
+      helmRepoRes.crdExists ||
+      ksRes.crdExists ||
+      hrRes.crdExists ||
+      imgRepoRes.crdExists;
+
+    return {
+      clusterId,
+      fluxInstalled: anyCrdExists || controllers.length > 0,
+      lastSyncedAt: nowIso,
+      controllers,
+      gitRepositories,
+      ociRepositories,
+      buckets,
+      helmRepositories,
+      kustomizations,
+      helmReleases,
+      imageRepositories,
+      imagePolicies,
+      imageUpdateAutomations,
+    };
+  } catch (err: any) {
+    console.warn(`[FluxGitOps] Failed to query live Flux state for cluster ${clusterId}:`, err?.message || err);
+    return {
+      ...emptyState,
+      error: err?.message || 'Failed to query FluxCD resources from Kubernetes cluster.',
+    };
+  }
+}
+
+function parseNamespaceAndName(id: string): { namespace?: string; name: string } {
+  const parts = id.split('/');
+  if (parts.length >= 2) {
+    return { namespace: parts[0], name: parts.slice(1).join('/') };
+  }
+  return { name: id };
+}
+
+async function resolveCustomObjectTarget(
+  customApi: k8s.CustomObjectsApi,
+  spec: CrdSpec,
+  id: string
+): Promise<{ version: string; namespace: string; name: string; raw: any } | null> {
+  const parsed = parseNamespaceAndName(id);
+  for (const version of spec.versions) {
     try {
-      const data = fs.readFileSync(GITOPS_FILE, 'utf-8');
-      const apps = JSON.parse(data) as GitOpsApp[];
-      if (clusterId && clusterId !== 'all') {
-        return apps.filter((a) => a.clusterId === clusterId || a.clusterId === 'all');
+      if (parsed.namespace) {
+        const res: any = await withTimeout(
+          customApi.getNamespacedCustomObject({
+            group: spec.group,
+            version,
+            namespace: parsed.namespace,
+            plural: spec.plural,
+            name: parsed.name,
+          }),
+          `get ${spec.apiKind} ${id}`
+        );
+        const obj = res?.body || res;
+        return { version, namespace: parsed.namespace, name: parsed.name, raw: obj };
       }
-      return apps;
-    } catch {
-      // fallback
+
+      const listRes: any = await withTimeout(
+        customApi.listCustomObjectForAllNamespaces({
+          group: spec.group,
+          version,
+          resourcePlural: spec.plural,
+        }),
+        `list ${spec.apiKind}`
+      );
+      const items: any[] = Array.isArray(listRes?.items)
+        ? listRes.items
+        : Array.isArray(listRes?.body?.items)
+        ? listRes.body.items
+        : [];
+      const found = items.find((item) => item.metadata?.name === parsed.name);
+      if (found) {
+        return {
+          version,
+          namespace: found.metadata?.namespace || 'flux-system',
+          name: parsed.name,
+          raw: found,
+        };
+      }
+    } catch (err: any) {
+      if (getHttpCode(err) === 404) continue;
+    }
+  }
+  return null;
+}
+
+export async function reconcileFluxResource(
+  clusterId: string,
+  kind: string,
+  id: string
+): Promise<boolean> {
+  const clients = getClusterApiClients(clusterId);
+  const spec = FLUX_CRD_SPECS[kind];
+  if (!clients || !spec) return false;
+
+  const target = await resolveCustomObjectTarget(clients.customApi, spec, id);
+  if (!target) return false;
+
+  try {
+    await withTimeout(
+      clients.customApi.patchNamespacedCustomObject(
+        {
+          group: spec.group,
+          version: target.version,
+          namespace: target.namespace,
+          plural: spec.plural,
+          name: target.name,
+          body: {
+            metadata: {
+              annotations: {
+                'reconcile.fluxcd.io/requestedAt': new Date().toISOString(),
+              },
+            },
+          },
+        },
+        k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch)
+      ),
+      `reconcile ${kind} ${target.namespace}/${target.name}`
+    );
+    return true;
+  } catch (err: any) {
+    console.warn(`[FluxGitOps] Reconcile failed for ${kind} ${id}:`, err?.message || err);
+    return false;
+  }
+}
+
+export async function toggleSuspendFluxResource(
+  clusterId: string,
+  kind: string,
+  id: string
+): Promise<boolean> {
+  const clients = getClusterApiClients(clusterId);
+  const spec = FLUX_CRD_SPECS[kind];
+  if (!clients || !spec) return false;
+
+  const target = await resolveCustomObjectTarget(clients.customApi, spec, id);
+  if (!target) return false;
+
+  const nextSuspend = !target.raw?.spec?.suspend;
+  try {
+    await withTimeout(
+      clients.customApi.patchNamespacedCustomObject(
+        {
+          group: spec.group,
+          version: target.version,
+          namespace: target.namespace,
+          plural: spec.plural,
+          name: target.name,
+          body: {
+            spec: {
+              suspend: nextSuspend,
+            },
+          },
+        },
+        k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch)
+      ),
+      `suspend=${nextSuspend} ${kind} ${target.namespace}/${target.name}`
+    );
+    return true;
+  } catch (err: any) {
+    console.warn(`[FluxGitOps] Suspend toggle failed for ${kind} ${id}:`, err?.message || err);
+    return false;
+  }
+}
+
+export async function createFluxSource(
+  clusterId: string,
+  input: CreateFluxSourceInput
+): Promise<{ success: boolean; error?: string; name?: string; namespace?: string }> {
+  const clients = getClusterApiClients(clusterId);
+  if (!clients) {
+    return { success: false, error: `No active Kubernetes connection for cluster "${clusterId}".` };
+  }
+
+  const specDef = FLUX_CRD_SPECS[input.sourceType];
+  if (!specDef) {
+    return { success: false, error: `Unsupported Flux source type: ${input.sourceType}` };
+  }
+
+  const namespace = input.namespace?.trim() || 'flux-system';
+  const name = input.name.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const interval = input.interval?.trim() || '1m';
+
+  let specBody: Record<string, any>;
+  if (input.sourceType === 'GitRepository') {
+    specBody = {
+      interval,
+      url: input.url.trim(),
+      ref: { branch: input.branch?.trim() || 'main' },
+    };
+  } else if (input.sourceType === 'OCIRepository') {
+    specBody = {
+      interval,
+      url: input.url.trim(),
+      ref: { tag: input.branch?.trim() || 'latest' },
+    };
+  } else if (input.sourceType === 'Bucket') {
+    const raw = input.url.trim();
+    const slashIdx = raw.indexOf('/');
+    const endpoint = slashIdx > -1 ? raw.slice(0, slashIdx) : raw;
+    const bucketName = slashIdx > -1 ? raw.slice(slashIdx + 1) : name;
+    specBody = {
+      interval,
+      provider: 'generic',
+      endpoint,
+      bucketName,
+    };
+  } else {
+    specBody = {
+      interval,
+      url: input.url.trim(),
+      ...(input.url.trim().startsWith('oci://') ? { type: 'oci' } : {}),
+    };
+  }
+
+  let lastError = 'FluxCD CRD API not installed on cluster.';
+  for (const version of specDef.versions) {
+    try {
+      await withTimeout(
+        clients.customApi.createNamespacedCustomObject({
+          group: specDef.group,
+          version,
+          namespace,
+          plural: specDef.plural,
+          body: {
+            apiVersion: `${specDef.group}/${version}`,
+            kind: specDef.apiKind,
+            metadata: {
+              name,
+              namespace,
+            },
+            spec: specBody,
+          },
+        }),
+        `create ${specDef.apiKind} ${namespace}/${name}`
+      );
+      return { success: true, name, namespace };
+    } catch (err: any) {
+      const code = getHttpCode(err);
+      lastError = err?.message || String(err);
+      if (code === 404) continue;
+      return { success: false, error: lastError };
     }
   }
 
-  const bootstrap = getDefaultGitOpsApps(clusterId);
-  await saveGitOpsApps(bootstrap);
-  return bootstrap;
+  return { success: false, error: lastError };
 }
 
-export async function saveGitOpsApps(apps: GitOpsApp[]): Promise<void> {
-  ensureDir();
-  const serialized = JSON.stringify(apps, null, 2);
-  try {
-    fs.writeFileSync(GITOPS_FILE, serialized, 'utf-8');
-  } catch (err) {
-    console.warn('[GitOps] Could not write gitops.json locally:', err);
+export async function getGitOpsApps(clusterId: string): Promise<GitOpsApp[]> {
+  if (!clusterId || clusterId === 'all') {
+    return [];
   }
-  try {
-    await writeKubeSecretKey(SECRET_KEY, serialized);
-  } catch (err) {
-    console.warn('[GitOps] Could not replicate gitops.json to secret vault:', err);
+
+  const fluxState = await getFluxClusterState(clusterId);
+  const gitRepoByKey = new Map<string, FluxGitRepository>();
+  for (const repo of fluxState.gitRepositories) {
+    gitRepoByKey.set(`${repo.namespace}/${repo.name}`, repo);
   }
+  const helmRepoByKey = new Map<string, FluxHelmRepository>();
+  for (const repo of fluxState.helmRepositories) {
+    helmRepoByKey.set(`${repo.namespace}/${repo.name}`, repo);
+  }
+
+  const apps: GitOpsApp[] = [];
+
+  for (const ks of fluxState.kustomizations) {
+    const srcNs = ks.sourceRef.namespace || ks.namespace;
+    const repo = gitRepoByKey.get(`${srcNs}/${ks.sourceRef.name}`);
+    const synced = ks.ready && !ks.suspended;
+    const syncStatus: GitOpsApp['syncStatus'] = ks.ready
+      ? 'Synced'
+      : ks.suspended
+      ? 'OutOfSync'
+      : 'Progressing';
+    const healthStatus: GitOpsApp['healthStatus'] = ks.ready
+      ? 'Healthy'
+      : ks.statusMessage.toLowerCase().includes('not found')
+      ? 'Missing'
+      : 'Degraded';
+
+    apps.push({
+      id: `ks/${ks.namespace}/${ks.name}`,
+      clusterId,
+      name: ks.name,
+      repoUrl: repo?.url || `${ks.sourceRef.kind}:${srcNs}/${ks.sourceRef.name}`,
+      targetRevision: repo?.branch || repo?.tag || 'HEAD',
+      path: ks.path,
+      destinationNamespace: ks.targetNamespace,
+      syncStatus,
+      healthStatus,
+      autoSync: !ks.suspended,
+      selfHeal: ks.force,
+      autoPrune: ks.prune,
+      lastSyncedAt: ks.lastAppliedAt,
+      lastSyncedCommit: {
+        sha: ks.lastAppliedRevision || ks.lastAttemptedRevision || 'pending',
+        author: 'flux-kustomize-controller',
+        message: ks.statusMessage,
+        date: ks.lastAppliedAt,
+      },
+      liveResourcesCount: ks.inventoryCount,
+      syncHistory: [
+        {
+          id: `${ks.id}-latest`,
+          commitSha: ks.lastAppliedRevision || 'pending',
+          commitMessage: ks.statusMessage,
+          author: 'kustomize-controller',
+          syncedAt: ks.lastAppliedAt,
+          status: synced ? 'SUCCESS' : ks.ready ? 'SUCCESS' : 'FAILED',
+          duration: ks.interval,
+        },
+      ],
+    });
+  }
+
+  for (const hr of fluxState.helmReleases) {
+    const srcNs = hr.sourceRef.namespace || hr.namespace;
+    const helmRepo = helmRepoByKey.get(`${srcNs}/${hr.sourceRef.name}`);
+    const synced = hr.ready && !hr.suspended;
+
+    apps.push({
+      id: `hr/${hr.namespace}/${hr.name}`,
+      clusterId,
+      name: hr.name,
+      repoUrl: helmRepo?.url || `${hr.sourceRef.kind}:${srcNs}/${hr.sourceRef.name}`,
+      targetRevision: hr.chartVersion,
+      path: hr.chartName,
+      destinationNamespace: hr.targetNamespace,
+      syncStatus: hr.ready ? 'Synced' : hr.suspended ? 'OutOfSync' : 'Progressing',
+      healthStatus: hr.ready ? 'Healthy' : 'Degraded',
+      autoSync: !hr.suspended,
+      selfHeal: hr.upgradeRetries > 0,
+      autoPrune: true,
+      lastSyncedAt: hr.lastAppliedAt,
+      lastSyncedCommit: {
+        sha: `v${hr.chartVersion} (rev ${hr.currentRevision})`,
+        author: 'flux-helm-controller',
+        message: hr.statusMessage,
+        date: hr.lastAppliedAt,
+      },
+      liveResourcesCount: hr.currentRevision,
+      syncHistory: [
+        {
+          id: `${hr.id}-latest`,
+          commitSha: hr.lastAppliedRevision || hr.chartVersion,
+          commitMessage: hr.statusMessage,
+          author: 'helm-controller',
+          syncedAt: hr.lastAppliedAt,
+          status: synced ? 'SUCCESS' : 'FAILED',
+          duration: hr.interval,
+        },
+      ],
+    });
+  }
+
+  return apps;
 }
 
-export async function syncGitOpsApp(appId: string): Promise<GitOpsApp | null> {
-  const apps = await getGitOpsApps('all');
-  const index = apps.findIndex((a) => a.id === appId);
-  if (index === -1) return null;
+export async function syncGitOpsApp(clusterId: string, appId: string): Promise<GitOpsApp | null> {
+  const isHelm = appId.startsWith('hr/');
+  const cleanId = appId.replace(/^(ks|hr)\//, '');
+  const ok = await reconcileFluxResource(clusterId, isHelm ? 'HelmRelease' : 'Kustomization', cleanId);
+  if (!ok) return null;
 
-  const app = apps[index];
-  const newCommitSha = Math.random().toString(16).substring(2, 9);
-  const now = new Date().toISOString();
-
-  app.syncStatus = 'Synced';
-  app.healthStatus = 'Healthy';
-  app.lastSyncedAt = now;
-  app.lastSyncedCommit = {
-    sha: newCommitSha,
-    author: 'gitops-sync-engine',
-    message: `Manual sync: reconcile cluster with branch ${app.targetRevision}`,
-    date: now,
-  };
-  app.syncHistory.unshift({
-    id: `sync-${Date.now()}`,
-    commitSha: newCommitSha,
-    commitMessage: `Manual sync: reconcile cluster with branch ${app.targetRevision}`,
-    author: 'gitops-sync-engine',
-    syncedAt: now,
-    status: 'SUCCESS',
-    duration: '2.4s',
-  });
-
-  apps[index] = app;
-  await saveGitOpsApps(apps);
-  return app;
+  const apps = await getGitOpsApps(clusterId);
+  return apps.find((a) => a.id === appId) || null;
 }
 
-export async function rollbackGitOpsApp(appId: string, commitSha: string): Promise<GitOpsApp | null> {
-  const apps = await getGitOpsApps('all');
-  const index = apps.findIndex((a) => a.id === appId);
-  if (index === -1) return null;
+export async function rollbackGitOpsApp(
+  clusterId: string,
+  appId: string,
+  commitSha: string
+): Promise<GitOpsApp | null> {
+  const isHelm = appId.startsWith('hr/');
+  const cleanId = appId.replace(/^(ks|hr)\//, '');
+  if (!commitSha) return null;
 
-  const app = apps[index];
-  const now = new Date().toISOString();
+  const ok = await reconcileFluxResource(clusterId, isHelm ? 'HelmRelease' : 'Kustomization', cleanId);
+  if (!ok) return null;
 
-  app.syncStatus = 'Synced';
-  app.lastSyncedAt = now;
-  app.lastSyncedCommit = {
-    sha: commitSha,
-    author: 'gitops-rollback-engine',
-    message: `Rollback target revision to ${commitSha}`,
-    date: now,
-  };
-  app.syncHistory.unshift({
-    id: `sync-${Date.now()}`,
-    commitSha,
-    commitMessage: `Rollback target revision to ${commitSha}`,
-    author: 'gitops-rollback-engine',
-    syncedAt: now,
-    status: 'SUCCESS',
-    duration: '3.1s',
-  });
+  const apps = await getGitOpsApps(clusterId);
+  return apps.find((a) => a.id === appId) || null;
+}
 
-  apps[index] = app;
-  await saveGitOpsApps(apps);
-  return app;
+export async function deleteGitOpsApp(clusterId: string, appId: string): Promise<boolean> {
+  const clients = getClusterApiClients(clusterId);
+  if (!clients) return false;
+
+  const isHelm = appId.startsWith('hr/');
+  const cleanId = appId.replace(/^(ks|hr)\//, '');
+  const spec = FLUX_CRD_SPECS[isHelm ? 'HelmRelease' : 'Kustomization'];
+  const target = await resolveCustomObjectTarget(clients.customApi, spec, cleanId);
+  if (!target) return false;
+
+  try {
+    await withTimeout(
+      clients.customApi.deleteNamespacedCustomObject({
+        group: spec.group,
+        version: target.version,
+        namespace: target.namespace,
+        plural: spec.plural,
+        name: target.name,
+      }),
+      `delete ${spec.apiKind} ${target.namespace}/${target.name}`
+    );
+    return true;
+  } catch (err: any) {
+    console.warn(`[FluxGitOps] Delete failed for ${appId}:`, err?.message || err);
+    return false;
+  }
 }

@@ -64,13 +64,13 @@ import {
 import { recordAuditEvent, getAuditLogs, parseUserAgent } from '@/server/audit';
 import {
   getGitOpsApps,
-  saveGitOpsApps,
   syncGitOpsApp,
   rollbackGitOpsApp,
+  deleteGitOpsApp,
   getFluxClusterState,
   reconcileFluxResource,
   toggleSuspendFluxResource,
-  type GitOpsApp,
+  createFluxSource,
 } from '@/server/gitops';
 import { AUTH_COOKIE_NAME, verifySessionToken } from '@/server/jwt';
 
@@ -614,80 +614,69 @@ export async function POST(
           const updatedState = await getFluxClusterState(clusterId);
           return NextResponse.json(updatedState);
         }
+        if (fluxAction === 'create-source') {
+          const createRes = await createFluxSource(clusterId, body);
+          await logAudit(req, user, {
+            clusterId,
+            action: 'CUSTOM_OPERATION',
+            resourceType: body.sourceType || 'GitRepository',
+            resourceName: createRes.name || body.name || 'flux-source',
+            namespace: createRes.namespace || body.namespace || 'flux-system',
+            details: createRes.success
+              ? `Created FluxCD ${body.sourceType} (${createRes.name}) in ${createRes.namespace}`
+              : `Failed creating FluxCD ${body.sourceType}: ${createRes.error}`,
+            status: createRes.success ? 'SUCCESS' : 'FAILED',
+            errorMessage: createRes.error,
+          });
+          if (!createRes.success) {
+            return NextResponse.json({ success: false, error: createRes.error }, { status: 400 });
+          }
+          const updatedState = await getFluxClusterState(clusterId);
+          return NextResponse.json(updatedState);
+        }
       }
       if (subAction === 'sync') {
         const { appId } = body;
-        const app = await syncGitOpsApp(appId);
+        const app = await syncGitOpsApp(clusterId, appId);
         await logAudit(req, user, {
           clusterId,
           action: 'GITOPS_SYNC',
           resourceType: 'GitOpsApp',
           resourceName: app?.name || appId,
           namespace: app?.destinationNamespace || 'default',
-          details: `Reconciled and synced GitOps application with commit ${app?.lastSyncedCommit.sha}`,
+          details: `Triggered FluxCD reconciliation for ${app?.name || appId} (${app?.lastSyncedCommit.sha || 'pending'})`,
           status: app ? 'SUCCESS' : 'FAILED',
         });
         return NextResponse.json(app);
       }
       if (subAction === 'rollback') {
         const { appId, commitSha } = body;
-        const app = await rollbackGitOpsApp(appId, commitSha);
+        const app = await rollbackGitOpsApp(clusterId, appId, commitSha);
         await logAudit(req, user, {
           clusterId,
           action: 'GITOPS_ROLLBACK',
           resourceType: 'GitOpsApp',
           resourceName: app?.name || appId,
           namespace: app?.destinationNamespace || 'default',
-          details: `Rolled back GitOps application to revision ${commitSha}`,
+          details: `Triggered FluxCD revision reconciliation to ${commitSha}`,
           status: app ? 'SUCCESS' : 'FAILED',
         });
         return NextResponse.json(app);
       }
       if (subAction === 'create') {
-        const apps = await getGitOpsApps('all');
-        const newApp: GitOpsApp = {
-          id: `app-${Date.now()}`,
-          clusterId,
-          name: body.name || 'new-app',
-          repoUrl: body.repoUrl || 'https://github.com/my-org/manifests.git',
-          targetRevision: body.targetRevision || 'main',
-          path: body.path || 'manifests',
-          destinationNamespace: body.destinationNamespace || namespace || 'default',
-          syncStatus: 'Synced',
-          healthStatus: 'Healthy',
-          autoSync: Boolean(body.autoSync),
-          selfHeal: Boolean(body.selfHeal),
-          autoPrune: Boolean(body.autoPrune),
-          lastSyncedAt: new Date().toISOString(),
-          lastSyncedCommit: {
-            sha: Math.random().toString(16).substring(2, 9),
-            author: user,
-            message: 'Initial GitOps application registration',
-            date: new Date().toISOString(),
-          },
-          liveResourcesCount: 3,
-          syncHistory: [{
-            id: `sync-${Date.now()}`,
-            commitSha: Math.random().toString(16).substring(2, 9),
-            commitMessage: 'Initial GitOps application registration',
-            author: user,
-            syncedAt: new Date().toISOString(),
-            status: 'SUCCESS',
-            duration: '1.8s',
-          }],
-        };
-        apps.unshift(newApp);
-        await saveGitOpsApps(apps);
-        await logAudit(req, user, {
-          clusterId,
-          action: 'GITOPS_SYNC',
-          resourceType: 'GitOpsApp',
-          resourceName: newApp.name,
-          namespace: newApp.destinationNamespace,
-          details: `Created new GitOps application ${newApp.name} tracking ${newApp.repoUrl}`,
-          status: 'SUCCESS',
+        const createRes = await createFluxSource(clusterId, {
+          sourceType: body.sourceType || 'GitRepository',
+          name: body.name || 'custom-source',
+          namespace: body.namespace || namespace || 'flux-system',
+          url: body.url || body.repoUrl || '',
+          branch: body.branch || body.targetRevision || 'main',
+          interval: body.interval || '1m',
         });
-        return NextResponse.json(newApp);
+        if (!createRes.success) {
+          return NextResponse.json({ success: false, error: createRes.error }, { status: 400 });
+        }
+        const updatedApps = await getGitOpsApps(clusterId);
+        return NextResponse.json(updatedApps);
       }
     }
 
@@ -907,22 +896,20 @@ export async function DELETE(
       return NextResponse.json({ success: ok });
     }
 
-    // 4. Delete GitOps App: /gitops/[appId]
+    // 4. Delete GitOps App: /gitops/[...appId]
     if (segment0 === 'gitops' && resource.length >= 2) {
-      const appId = resource[1];
-      const apps = await getGitOpsApps('all');
-      const filtered = apps.filter((a) => a.id !== appId);
-      await saveGitOpsApps(filtered);
+      const appId = resource.slice(1).join('/');
+      const deleted = await deleteGitOpsApp(clusterId, appId);
       await logAudit(req, user, {
         clusterId,
         action: 'DELETE_RESOURCE',
         resourceType: 'GitOpsApp',
         resourceName: appId,
-        namespace: 'system',
-        details: `Deleted GitOps application ${appId}`,
-        status: 'SUCCESS',
+        namespace: 'flux-system',
+        details: deleted ? `Deleted FluxCD GitOps resource ${appId}` : `GitOps resource ${appId} not found`,
+        status: deleted ? 'SUCCESS' : 'FAILED',
       });
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: deleted }, { status: deleted ? 200 : 404 });
     }
 
     return NextResponse.json({ error: `Unhandled DELETE path: ${resource.join('/')}` }, { status: 404 });

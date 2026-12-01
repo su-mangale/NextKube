@@ -3,7 +3,7 @@
 import { createTheme } from '@mui/material/styles';
 
 export const MONO_FONT_FAMILY =
-  '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  'var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 export const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
@@ -156,7 +156,7 @@ export const getTheme = (mode: 'light' | 'dark') => {
     },
     typography: {
       fontFamily:
-        '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+        'var(--font-sans), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       h1: {
         fontSize: '1.875rem',
         fontWeight: 600,

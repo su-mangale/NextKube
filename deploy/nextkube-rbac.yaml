@@ -1,0 +1,50 @@
+# Least-privilege RBAC for NextKube in-cluster Secret Vault persistence
+# Apply to the namespace where NextKube is deployed (default: nextkube-system):
+#   kubectl apply -f deploy/nextkube-rbac.yaml
+# Then ensure the NextKube Deployment pod spec sets:
+#   serviceAccountName: nextkube
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nextkube
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/component: vault
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nextkube-vault-manager
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/component: vault
+rules:
+  # Secret creation cannot be scoped by resourceNames in Kubernetes RBAC
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  # Restrict read/update operations strictly to the nextkube-vault Secret
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["nextkube-vault"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nextkube-vault-binding
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/component: vault
+subjects:
+  - kind: ServiceAccount
+    name: nextkube
+    namespace: nextkube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nextkube-vault-manager

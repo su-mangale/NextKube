@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { AttachedClusterPayload, ClusterConnectionTestResult, FleetEnvironment } from '@/shared/types/fleet.types';
-import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
+import { readKubeSecretKey, writeKubeSecretKey, writeKubeSecretKeyDetailed } from './k8s-secret-vault';
 
 const STORE_DIR = path.join(process.cwd(), '.nextkube');
 const STORE_FILE = path.join(STORE_DIR, 'clusters.json');
@@ -198,19 +198,62 @@ function readStoredClusters(): StoredClusterRecord[] {
   }
 }
 
-function writeStoredClusters(records: StoredClusterRecord[]): void {
+interface WriteVaultResult {
+  diskOk: boolean;
+  kubeSecretOk: boolean;
+  kubeRbacForbidden: boolean;
+  diskError?: string;
+  kubeError?: string;
+}
+
+function writeStoredClustersDisk(records: StoredClusterRecord[]): { diskOk: boolean; diskError?: string } {
   cachedClusters = records;
   lastClusterSync = Date.now();
   try {
     ensureStoreDir();
     fs.writeFileSync(STORE_FILE, JSON.stringify(records, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('[ClusterVault] Failed to write store file to disk:', err);
+    return { diskOk: true };
+  } catch (err: any) {
+    const diskError = err?.message || String(err);
+    console.error('[ClusterVault] Failed to write store file to disk:', diskError);
+    return { diskOk: false, diskError };
   }
+}
 
+function writeStoredClusters(records: StoredClusterRecord[]): void {
+  writeStoredClustersDisk(records);
   // Replicate to in-cluster Kubernetes Secret for multi-replica cross-pod persistence
   writeKubeSecretKey('clusters.json', JSON.stringify(records, null, 2)).catch((err) => {
     console.warn('[ClusterVault] Could not sync clusters to Kubernetes Secret:', err?.message || err);
+  });
+}
+
+async function writeStoredClustersAsync(records: StoredClusterRecord[]): Promise<WriteVaultResult> {
+  const { diskOk, diskError } = writeStoredClustersDisk(records);
+  const secretRes = await writeKubeSecretKeyDetailed('clusters.json', JSON.stringify(records, null, 2));
+  return {
+    diskOk,
+    kubeSecretOk: secretRes.ok,
+    kubeRbacForbidden: Boolean(secretRes.forbidden),
+    diskError,
+    kubeError: secretRes.error,
+  };
+}
+
+function withConnectionTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Connection timed out after ${Math.round(ms / 1000)}s while contacting ${label}. Verify cluster API reachability from the NextKube pod.`));
+    }, ms);
+    promise
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
   });
 }
 
@@ -257,8 +300,8 @@ export async function testClusterConnection(
     const { kc, serverUrl } = buildKubeConfig(payload);
     const versionApi = kc.makeApiClient(k8s.VersionApi);
 
-    // Ping API server version endpoint
-    const versionInfo = await versionApi.getCode();
+    // Ping API server version endpoint with bounded timeout so UI never hangs
+    const versionInfo = await withConnectionTimeout(versionApi.getCode(), 8000, serverUrl || 'Kubernetes API');
     const latencyMs = Date.now() - startTime;
     const versionStr = `v${versionInfo.major}.${versionInfo.minor.replace(/\D/g, '')}`;
 
@@ -266,7 +309,7 @@ export async function testClusterConnection(
     let nodeCount: number | undefined;
     try {
       const coreApi = kc.makeApiClient(k8s.CoreV1Api);
-      const nodesRes = await coreApi.listNode();
+      const nodesRes = await withConnectionTimeout(coreApi.listNode(), 8000, 'Kubernetes nodes API');
       nodeCount = nodesRes.items.length;
     } catch {
       // If ServiceAccount does not have cluster-wide node list permission, fallback gracefully
@@ -305,8 +348,7 @@ export async function testClusterConnection(
 /**
  * Returns all clusters with sanitized public metadata (no credentials exposed).
  */
-export function getAllClusters(): SanitizedClusterInfo[] {
-  const clusters = readStoredClusters();
+function sanitizeRecords(clusters: StoredClusterRecord[]): SanitizedClusterInfo[] {
   return clusters.map((c) => ({
     id: c.id,
     name: c.name,
@@ -324,12 +366,23 @@ export function getAllClusters(): SanitizedClusterInfo[] {
   }));
 }
 
+export function getAllClusters(): SanitizedClusterInfo[] {
+  return sanitizeRecords(readStoredClusters());
+}
+
+export async function getAllClustersAsync(): Promise<SanitizedClusterInfo[]> {
+  if (cachedClusters === null || Date.now() - lastClusterSync >= CLUSTER_SYNC_INTERVAL_MS) {
+    await syncClustersFromKubeSecret().catch(() => []);
+  }
+  return sanitizeRecords(readStoredClusters());
+}
+
 /**
  * Saves a new cluster into the encrypted vault after pre-flight check.
  */
 export async function saveClusterToVault(
   payload: AttachedClusterPayload
-): Promise<{ success: boolean; cluster?: SanitizedClusterInfo; error?: string }> {
+): Promise<{ success: boolean; cluster?: SanitizedClusterInfo; error?: string; warning?: string }> {
   try {
     if (payload.method !== 'kubeconfig' || !payload.kubeconfigRaw?.trim()) {
       return { success: false, error: 'Only Kubeconfig files are allowed to connect to the cluster.' };
@@ -337,7 +390,7 @@ export async function saveClusterToVault(
 
     const clusterId = payload.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
 
-    // Run connection test
+    // Run connection test (bounded to 8s per call)
     const testResult = await testClusterConnection(payload);
     const initialStatus = testResult.success ? 'Healthy' : 'Degraded';
     const initialVersion = testResult.version || payload.version || 'v1.31.0';
@@ -381,13 +434,32 @@ export async function saveClusterToVault(
       updatedAt: now,
     };
 
-    const existing = readStoredClusters();
-    const updated = existing.filter((c) => c.id !== clusterId);
+    const existing = await syncClustersFromKubeSecret().catch(() => readStoredClusters());
+    const baseList = existing.length > 0 ? existing : readStoredClusters();
+    const updated = baseList.filter((c) => c.id !== clusterId);
     updated.push(newRecord);
-    writeStoredClusters(updated);
+    const vaultWrite = await writeStoredClustersAsync(updated);
+
+    if (!vaultWrite.diskOk && !vaultWrite.kubeSecretOk) {
+      return {
+        success: false,
+        error: vaultWrite.kubeRbacForbidden
+          ? `Cannot persist cluster: local vault disk write failed (${vaultWrite.diskError}) and Kubernetes Secret vault returned 403 Forbidden. Apply deploy/nextkube-rbac.yaml.`
+          : `Failed to persist cluster to vault storage: ${vaultWrite.kubeError || vaultWrite.diskError || 'unknown error'}`,
+      };
+    }
+
+    let warning: string | undefined;
+    if (vaultWrite.kubeRbacForbidden) {
+      warning =
+        'Cluster connected and stored in local pod cache, but Kubernetes Secret sync failed with 403 Forbidden (default ServiceAccount lacks secrets RBAC). Apply deploy/nextkube-rbac.yaml for multi-replica & pod-restart persistence.';
+    } else if (!testResult.success && testResult.error) {
+      warning = `Cluster saved in Degraded state: ${testResult.error}`;
+    }
 
     return {
       success: true,
+      warning,
       cluster: {
         id: newRecord.id,
         name: newRecord.name,
@@ -417,6 +489,17 @@ export function deleteClusterFromVault(id: string): boolean {
   const filtered = existing.filter((c) => c.id !== id);
   if (filtered.length !== existing.length) {
     writeStoredClusters(filtered);
+    return true;
+  }
+  return false;
+}
+
+export async function deleteClusterFromVaultAsync(id: string): Promise<boolean> {
+  await syncClustersFromKubeSecret().catch(() => []);
+  const existing = readStoredClusters();
+  const filtered = existing.filter((c) => c.id !== id);
+  if (filtered.length !== existing.length) {
+    await writeStoredClustersAsync(filtered);
     return true;
   }
   return false;

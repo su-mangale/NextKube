@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAllClusters, deleteClusterFromVault } from '@/server/cluster-vault';
+import { getAllClustersAsync, deleteClusterFromVaultAsync } from '@/server/cluster-vault';
 
 export async function GET(
   _req: NextRequest,
@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const clusters = getAllClusters();
+    const clusters = await getAllClustersAsync();
     const cluster = clusters.find((c) => c.id === id);
     if (!cluster) {
       return NextResponse.json({ error: 'Cluster not found.' }, { status: 404 });
@@ -24,7 +24,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = deleteClusterFromVault(id);
+    const deleted = await deleteClusterFromVaultAsync(id);
     if (!deleted) {
       return NextResponse.json({ success: false, error: 'Cluster not found or already deleted.' }, { status: 404 });
     }

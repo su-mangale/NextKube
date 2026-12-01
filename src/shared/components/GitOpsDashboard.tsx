@@ -29,6 +29,7 @@ import {
   Tabs,
   Tab,
   Snackbar,
+  Alert,
 } from '@mui/material';
 import SyncRoundedIcon from '@mui/icons-material/SyncRounded';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
@@ -54,6 +55,7 @@ import {
   rollbackGitOpsAppRequest,
   reconcileFluxResourceRequest,
   toggleSuspendFluxResourceRequest,
+  createFluxSourceRequest,
 } from '../api/dashboard.api';
 import { GitOpsApp } from '../types/dashboard.types';
 
@@ -114,6 +116,7 @@ export default function GitOpsDashboard({
   // Loading states
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState<boolean>(false);
+  const [createSourceSubmitting, setCreateSourceSubmitting] = useState<boolean>(false);
   const [createSourceType, setCreateSourceType] = useState<'GitRepository' | 'OCIRepository' | 'Bucket' | 'HelmRepository'>('GitRepository');
 
   // New Source form state
@@ -501,34 +504,52 @@ export default function GitOpsDashboard({
 
             {/* FLUX CONTROLLERS HEALTH STRIP */}
             <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>
-                In-Cluster FluxCD Controllers Status
-              </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 1.5 }}>
-                {[
-                  { name: 'source-controller', ready: true, version: 'v1.2.4', objects: `${summaryMetrics.totalSources} sources` },
-                  { name: 'kustomize-controller', ready: true, version: 'v1.2.2', objects: `${fluxState?.kustomizations.length || 0} kustomizations` },
-                  { name: 'helm-controller', ready: true, version: 'v0.37.4', objects: `${fluxState?.helmReleases.length || 0} releases` },
-                  { name: 'image-automation-controller', ready: true, version: 'v0.37.1', objects: '1 active pipeline' },
-                  { name: 'notification-controller', ready: true, version: 'v1.2.4', objects: 'Webhook receiver active' },
-                ].map((c) => (
-                  <Paper
-                    key={c.name}
-                    variant="outlined"
-                    sx={{ p: 1.5, borderRadius: 1.5, bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)' }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
-                      <Typography variant="caption" sx={{ fontWeight: 750, color: 'primary.main' }}>
-                        {c.name}
-                      </Typography>
-                      <Chip label="Ready" size="small" color="success" sx={{ height: 16, fontSize: '0.6rem', fontWeight: 700 }} />
-                    </Box>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      {c.version} · {c.objects}
-                    </Typography>
-                  </Paper>
-                ))}
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                  In-Cluster FluxCD Controllers Status
+                </Typography>
+                {fluxState?.lastSyncedAt && (
+                  <Typography variant="caption" color="text.secondary">
+                    Live cluster query · {new Date(fluxState.lastSyncedAt).toLocaleTimeString()}
+                  </Typography>
+                )}
               </Box>
+              {fluxState?.error ? (
+                <Alert severity="warning" sx={{ borderRadius: 1.5 }}>
+                  {fluxState.error}
+                </Alert>
+              ) : (fluxState?.controllers || []).length === 0 ? (
+                <Alert severity="info" sx={{ borderRadius: 1.5 }}>
+                  {fluxState?.fluxInstalled
+                    ? 'FluxCD Custom Resource Definitions are present on this cluster, but controller pods were not detected in accessible namespaces.'
+                    : 'FluxCD controllers and GitOps CRDs (source.toolkit.fluxcd.io, kustomize.toolkit.fluxcd.io) were not detected on this cluster.'}
+                </Alert>
+              ) : (
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 1.5 }}>
+                  {(fluxState?.controllers || []).map((c) => (
+                    <Paper
+                      key={`${c.namespace}-${c.name}`}
+                      variant="outlined"
+                      sx={{ p: 1.5, borderRadius: 1.5, bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.01)' }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5, gap: 1 }}>
+                        <Typography variant="caption" sx={{ fontWeight: 750, color: 'primary.main' }}>
+                          {c.name}
+                        </Typography>
+                        <Chip
+                          label={c.ready ? 'Ready' : c.status}
+                          size="small"
+                          color={c.ready ? 'success' : 'warning'}
+                          sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
+                        />
+                      </Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {c.version} · {c.namespace} · {c.objects}
+                      </Typography>
+                    </Paper>
+                  ))}
+                </Box>
+              )}
             </Paper>
 
             {/* QUICK ACTIONS OVERVIEW */}
@@ -1243,16 +1264,34 @@ export default function GitOpsDashboard({
           </Box>
         </DialogContent>
         <DialogActions sx={{ p: 2, px: 3 }}>
-          <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
+          <Button onClick={() => setCreateDialogOpen(false)} disabled={createSourceSubmitting}>Cancel</Button>
           <Button
             variant="contained"
-            onClick={() => {
-              setCreateDialogOpen(false);
-              setToastMessage(`Registered new ${createSourceType}: ${newSourceName || 'custom-source'}`);
+            onClick={async () => {
+              setCreateSourceSubmitting(true);
+              try {
+                const targetName = (newSourceName || 'custom-source').trim();
+                const updatedState = await createFluxSourceRequest(clusterId, {
+                  sourceType: createSourceType,
+                  name: targetName,
+                  namespace: newSourceNamespace.trim() || 'flux-system',
+                  url: newSourceUrl.trim(),
+                  branch: newSourceBranch.trim() || 'main',
+                  interval: newSourceInterval.trim() || '1m',
+                });
+                queryClient.setQueryData(['fluxClusterState', clusterId], updatedState);
+                await queryClient.invalidateQueries({ queryKey: ['fluxClusterState', clusterId] });
+                setCreateDialogOpen(false);
+                setToastMessage(`Created ${createSourceType} "${targetName}" on cluster`);
+              } catch (err: any) {
+                setToastMessage(err?.message || `Failed to create ${createSourceType}`);
+              } finally {
+                setCreateSourceSubmitting(false);
+              }
             }}
-            disabled={!newSourceUrl.trim()}
+            disabled={createSourceSubmitting || !newSourceUrl.trim()}
           >
-            Create Source
+            {createSourceSubmitting ? <CircularProgress size={18} color="inherit" /> : 'Create Source'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1298,7 +1337,7 @@ export default function GitOpsDashboard({
             color="primary"
             onClick={() => {
               if (diffModalItem) {
-                setToastMessage(`Reconciled and applied Git target for ${diffModalItem.name}`);
+                handleReconcileFlux('Kustomization', `${diffModalItem.namespace}/${diffModalItem.name}`, diffModalItem.name);
               }
               setDiffModalItem(null);
             }}

@@ -26,7 +26,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: saveResult.error }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true, cluster: saveResult.cluster });
+    return NextResponse.json({
+      success: true,
+      cluster: saveResult.cluster,
+      warning: saveResult.warning,
+    });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Internal error saving cluster.' },

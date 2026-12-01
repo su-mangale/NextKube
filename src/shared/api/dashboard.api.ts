@@ -2050,6 +2050,32 @@ export const toggleSuspendFluxResourceRequest = async (
   return res.json();
 };
 
+export interface CreateFluxSourcePayload {
+  sourceType: 'GitRepository' | 'OCIRepository' | 'Bucket' | 'HelmRepository';
+  name: string;
+  namespace?: string;
+  url: string;
+  branch?: string;
+  interval?: string;
+}
+
+export const createFluxSourceRequest = async (
+  clusterId: string,
+  payload: CreateFluxSourcePayload
+): Promise<FluxClusterState> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/gitops/flux/create-source`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to create ${payload.sourceType} (${payload.name})`);
+  }
+  return data;
+};
+
 
 
 

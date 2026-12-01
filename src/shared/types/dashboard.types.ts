@@ -1236,8 +1236,21 @@ export interface FluxImageUpdateAutomation {
   lastRunAt: string;
 }
 
+export interface FluxControllerStatus {
+  name: string;
+  namespace: string;
+  ready: boolean;
+  version: string;
+  status: string;
+  objects: string;
+}
+
 export interface FluxClusterState {
   clusterId: string;
+  fluxInstalled?: boolean;
+  lastSyncedAt?: string;
+  error?: string;
+  controllers?: FluxControllerStatus[];
   gitRepositories: FluxGitRepository[];
   ociRepositories: FluxOCIRepository[];
   buckets: FluxBucket[];

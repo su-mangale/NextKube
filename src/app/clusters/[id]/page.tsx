@@ -530,35 +530,35 @@ spec:
   } = useDashboardData({ clusterId: effectiveClusterId }) as any;
 
   // Fetch Native K8s API resources via hooks
-  const { data: namespaces = [], isLoading: nsLoading, refetch: refetchNamespaces } = useNamespaces(effectiveClusterId);
-  const { data: deployments = [], isLoading: depsLoading, refetch: refetchDeployments } = useDeployments(effectiveClusterId, selectedNamespace);
-  const { data: services = [], isLoading: svcsLoading, refetch: refetchServices } = useServices(effectiveClusterId, selectedNamespace);
+  const { data: namespaces = [], refetch: refetchNamespaces } = useNamespaces(effectiveClusterId);
+  const { data: deployments = [], refetch: refetchDeployments } = useDeployments(effectiveClusterId, selectedNamespace);
+  const { data: services = [], refetch: refetchServices } = useServices(effectiveClusterId, selectedNamespace);
   const { data: pods = [], isLoading: podsLoading, refetch: refetchPods } = usePods(effectiveClusterId, selectedNamespace);
-  const { data: ingresses = [], isLoading: ingsLoading, refetch: refetchIngresses } = useIngresses(effectiveClusterId, selectedNamespace);
-  const { data: configMaps = [], isLoading: cmsLoading, refetch: refetchConfigMaps } = useConfigMaps(effectiveClusterId, selectedNamespace);
-  const { data: secrets = [], isLoading: secretsLoading, refetch: refetchSecrets } = useSecrets(effectiveClusterId, selectedNamespace);
+  const { data: ingresses = [], refetch: refetchIngresses } = useIngresses(effectiveClusterId, selectedNamespace);
+  const { data: configMaps = [], refetch: refetchConfigMaps } = useConfigMaps(effectiveClusterId, selectedNamespace);
+  const { data: secrets = [], refetch: refetchSecrets } = useSecrets(effectiveClusterId, selectedNamespace);
   const { data: nodes = [], isLoading: nodesLoading, refetch: refetchNodes } = useNodes(effectiveClusterId);
-  const { data: events = [], isLoading: eventsLoading, refetch: refetchEvents } = useEvents(effectiveClusterId, selectedNamespace);
+  const { data: events = [], refetch: refetchEvents } = useEvents(effectiveClusterId, selectedNamespace);
 
-  const { data: daemonSets = [], isLoading: dsLoading, refetch: refetchDaemonSets } = useDaemonSets(effectiveClusterId, selectedNamespace);
-  const { data: statefulSets = [], isLoading: stsLoading, refetch: refetchStatefulSets } = useStatefulSets(effectiveClusterId, selectedNamespace);
-  const { data: replicaSets = [], isLoading: rsLoading, refetch: refetchReplicaSets } = useReplicaSets(effectiveClusterId, selectedNamespace);
-  const { data: cronJobs = [], isLoading: cjLoading, refetch: refetchCronJobs } = useCronJobs(effectiveClusterId, selectedNamespace);
-  const { data: jobs = [], isLoading: jobsLoading, refetch: refetchJobs } = useJobs(effectiveClusterId, selectedNamespace);
-  const { data: networkPolicies = [], isLoading: netpolLoading, refetch: refetchNetworkPolicies } = useNetworkPolicies(effectiveClusterId, selectedNamespace);
-  const { data: pvcs = [], isLoading: pvcLoading, refetch: refetchPVCs } = usePVCs(effectiveClusterId, selectedNamespace);
-  const { data: pvs = [], isLoading: pvLoading, refetch: refetchPVs } = usePVs(effectiveClusterId);
-  const { data: storageClasses = [], isLoading: scLoading, refetch: refetchStorageClasses } = useStorageClasses(effectiveClusterId);
-  const { data: serviceAccounts = [], isLoading: saLoading, refetch: refetchServiceAccounts } = useServiceAccounts(effectiveClusterId, selectedNamespace);
-  const { data: roles = [], isLoading: rolesLoading, refetch: refetchRoles } = useRoles(effectiveClusterId, selectedNamespace);
-  const { data: roleBindings = [], isLoading: rbLoading, refetch: refetchRoleBindings } = useRoleBindings(effectiveClusterId, selectedNamespace);
-  const { data: crds = [], isLoading: crdLoading, refetch: refetchCRDs } = useCRDs(effectiveClusterId);
+  const { data: daemonSets = [], refetch: refetchDaemonSets } = useDaemonSets(effectiveClusterId, selectedNamespace);
+  const { data: statefulSets = [], refetch: refetchStatefulSets } = useStatefulSets(effectiveClusterId, selectedNamespace);
+  const { data: replicaSets = [], refetch: refetchReplicaSets } = useReplicaSets(effectiveClusterId, selectedNamespace);
+  const { data: cronJobs = [], refetch: refetchCronJobs } = useCronJobs(effectiveClusterId, selectedNamespace);
+  const { data: jobs = [], refetch: refetchJobs } = useJobs(effectiveClusterId, selectedNamespace);
+  const { data: networkPolicies = [], refetch: refetchNetworkPolicies } = useNetworkPolicies(effectiveClusterId, selectedNamespace);
+  const { data: pvcs = [], refetch: refetchPVCs } = usePVCs(effectiveClusterId, selectedNamespace);
+  const { data: pvs = [], refetch: refetchPVs } = usePVs(effectiveClusterId);
+  const { data: storageClasses = [], refetch: refetchStorageClasses } = useStorageClasses(effectiveClusterId);
+  const { data: serviceAccounts = [], refetch: refetchServiceAccounts } = useServiceAccounts(effectiveClusterId, selectedNamespace);
+  const { data: roles = [], refetch: refetchRoles } = useRoles(effectiveClusterId, selectedNamespace);
+  const { data: roleBindings = [], refetch: refetchRoleBindings } = useRoleBindings(effectiveClusterId, selectedNamespace);
+  const { data: crds = [], refetch: refetchCRDs } = useCRDs(effectiveClusterId);
   const { data: hpas = [], isLoading: _hpasLoading, refetch: refetchHPAs } = useHPAs(effectiveClusterId, selectedNamespace);
   const { data: gateways = [], isLoading: _gatewaysLoading, refetch: refetchGateways } = useGateways(effectiveClusterId, selectedNamespace);
   const { data: httpRoutes = [], isLoading: _routesLoading, refetch: refetchHTTPRoutes } = useHTTPRoutes(effectiveClusterId, selectedNamespace);
   const { data: healthData, refetch: refetchHealth } = useClusterHealth(effectiveClusterId);
-  const { data: auditLogs = [], isLoading: auditLoading, refetch: refetchAuditLogs } = useAuditLogs(effectiveClusterId);
-  const { data: helmReleases = [], isLoading: helmLoading, refetch: refetchHelmReleases } = useHelmReleases(effectiveClusterId, selectedNamespace);
+  const { data: auditLogs = [], refetch: refetchAuditLogs } = useAuditLogs(effectiveClusterId);
+  const { data: helmReleases = [], refetch: refetchHelmReleases } = useHelmReleases(effectiveClusterId, selectedNamespace);
   const { data: activePortForwards = [] } = usePortForwards(effectiveClusterId);
 
   const queryClient = useQueryClient();
@@ -630,32 +630,7 @@ spec:
     Boolean(selectedResource) && (rolloutDialogOpen || activeTab === 2 || diffViewerOpen)
   );
 
-  const isDataLoading =
-    metricsLoading ||
-    nsLoading ||
-    depsLoading ||
-    svcsLoading ||
-    podsLoading ||
-    ingsLoading ||
-    cmsLoading ||
-    secretsLoading ||
-    nodesLoading ||
-    eventsLoading ||
-    dsLoading ||
-    stsLoading ||
-    rsLoading ||
-    cjLoading ||
-    jobsLoading ||
-    netpolLoading ||
-    pvcLoading ||
-    pvLoading ||
-    scLoading ||
-    saLoading ||
-    rolesLoading ||
-    rbLoading ||
-    crdLoading ||
-    auditLoading ||
-    helmLoading;
+  const isDataLoading = metricsLoading && podsLoading && nodesLoading;
 
   const handleRefreshAll = useCallback(() => {
     refetchMetrics();

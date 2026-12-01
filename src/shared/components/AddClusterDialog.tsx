@@ -29,7 +29,8 @@ import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import jsyaml from 'js-yaml';
 import { useQueryClient } from '@tanstack/react-query';
 import { AttachedClusterPayload, ClusterConnectionTestResult } from '../types/fleet.types';
-import { useCluster } from '../context/cluster-context';
+import { useCluster, type ClusterInfo } from '../context/cluster-context';
+import { connectClusterRequest, testClusterConnectionRequest } from '../utils/cluster-api';
 
 export interface AddClusterDialogProps {
   open: boolean;
@@ -115,16 +116,10 @@ export function AddClusterDialog({ open, onClose, onClusterAdded }: AddClusterDi
     };
 
     try {
-      const res = await fetch('/api/clusters/test-connection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data: ClusterConnectionTestResult = await res.json();
+      const { ok, data } = await testClusterConnectionRequest(payload);
       setTestResult(data);
 
-      if (!res.ok || !data.success) {
+      if (!ok || !data.success) {
         setErrorMessage(data.error || 'Connection check failed. Verify cluster connectivity and credentials.');
       }
     } catch (err: any) {
@@ -161,23 +156,22 @@ export function AddClusterDialog({ open, onClose, onClusterAdded }: AddClusterDi
     };
 
     try {
-      // 1. Save to server-side encrypted vault
-      const res = await fetch('/api/clusters/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      // 1. Save to server-side encrypted vault with bounded timeout
+      const { ok, data } = await connectClusterRequest(payload);
+      if (!ok || !data.success) {
         setErrorMessage(data.error || 'Failed to save cluster to NextKube vault.');
         return;
       }
 
       // 2. Also register in client-side cluster context for instant UI update
-      attachCluster(payload);
-      queryClient.invalidateQueries({ queryKey: ['clustersList'] });
-      const targetId = data.cluster?.id || clusterName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const fallbackCluster = attachCluster(payload);
+      const savedCluster = data.cluster || fallbackCluster;
+      queryClient.setQueryData<ClusterInfo[]>(['clustersList'], (prev = []) => {
+        const filtered = prev.filter((c) => c.id !== savedCluster.id);
+        return [...filtered, savedCluster];
+      });
+      await queryClient.invalidateQueries({ queryKey: ['clustersList'] });
+      const targetId = savedCluster.id;
       setActiveClusterId(targetId);
 
       if (onClusterAdded) {
