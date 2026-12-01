@@ -3,7 +3,12 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { AttachedClusterPayload, ClusterConnectionTestResult, FleetEnvironment } from '@/shared/types/fleet.types';
-import { readKubeSecretKey, writeKubeSecretKey, writeKubeSecretKeyDetailed } from './k8s-secret-vault';
+import {
+  readKubeSecretKey,
+  writeKubeSecretKey,
+  writeKubeSecretKeyDetailed,
+  isKubeSecretRbacCooldown,
+} from './k8s-secret-vault';
 
 const STORE_DIR = path.join(process.cwd(), '.nextkube');
 const STORE_FILE = path.join(STORE_DIR, 'clusters.json');
@@ -133,18 +138,37 @@ function ensureStoreDir(): void {
   }
 }
 
-let cachedClusters: StoredClusterRecord[] | null = null;
-let lastClusterSync = 0;
-const CLUSTER_SYNC_INTERVAL_MS = 4000;
+const CLUSTER_SYNC_INTERVAL_MS = 60_000;
+
+const globalForClusterVault = globalThis as typeof globalThis & {
+  __nextkubeClusterVaultCache?: {
+    cachedClusters: StoredClusterRecord[] | null;
+    lastClusterSync: number;
+  };
+};
+
+function getVaultCache() {
+  if (!globalForClusterVault.__nextkubeClusterVaultCache) {
+    globalForClusterVault.__nextkubeClusterVaultCache = {
+      cachedClusters: null,
+      lastClusterSync: 0,
+    };
+  }
+  return globalForClusterVault.__nextkubeClusterVaultCache;
+}
 
 async function syncClustersFromKubeSecret(): Promise<StoredClusterRecord[]> {
-  lastClusterSync = Date.now();
+  const cache = getVaultCache();
+  cache.lastClusterSync = Date.now();
+  if (isKubeSecretRbacCooldown()) {
+    return cache.cachedClusters || [];
+  }
   try {
     const raw = await readKubeSecretKey('clusters.json');
     if (raw) {
       const records: StoredClusterRecord[] = JSON.parse(raw);
       const valid = records.filter((r) => Boolean(r.encryptedData && r.iv && r.tag));
-      cachedClusters = valid;
+      cache.cachedClusters = valid;
       try {
         ensureStoreDir();
         fs.writeFileSync(STORE_FILE, JSON.stringify(valid, null, 2), 'utf-8');
@@ -156,20 +180,18 @@ async function syncClustersFromKubeSecret(): Promise<StoredClusterRecord[]> {
   } catch {
     // ignore
   }
-  return cachedClusters || [];
+  return cache.cachedClusters || [];
 }
 
-// Initial eager sync on module load
-syncClustersFromKubeSecret().catch(() => {});
-
 function readStoredClusters(): StoredClusterRecord[] {
+  const cache = getVaultCache();
   // If cache is fresh, return immediately
-  if (cachedClusters !== null && Date.now() - lastClusterSync < CLUSTER_SYNC_INTERVAL_MS) {
-    return cachedClusters;
+  if (cache.cachedClusters !== null && Date.now() - cache.lastClusterSync < CLUSTER_SYNC_INTERVAL_MS) {
+    return cache.cachedClusters;
   }
 
-  // Trigger non-blocking async sync if interval elapsed
-  if (Date.now() - lastClusterSync >= CLUSTER_SYNC_INTERVAL_MS) {
+  // Trigger non-blocking async sync if interval elapsed and RBAC is not in cooldown
+  if (Date.now() - cache.lastClusterSync >= CLUSTER_SYNC_INTERVAL_MS && !isKubeSecretRbacCooldown()) {
     syncClustersFromKubeSecret().catch(() => {});
   }
 
@@ -177,10 +199,10 @@ function readStoredClusters(): StoredClusterRecord[] {
   if (!fs.existsSync(STORE_FILE)) {
     try {
       fs.writeFileSync(STORE_FILE, JSON.stringify([], null, 2), 'utf-8');
-      cachedClusters = [];
+      cache.cachedClusters = [];
       return [];
     } catch {
-      return cachedClusters || [];
+      return cache.cachedClusters || [];
     }
   }
 
@@ -190,11 +212,11 @@ function readStoredClusters(): StoredClusterRecord[] {
     const valid = records.filter(
       (r) => Boolean(r.encryptedData && r.iv && r.tag)
     );
-    cachedClusters = valid;
+    cache.cachedClusters = valid;
     return valid;
   } catch (err) {
     console.error('[ClusterVault] Failed to read store file:', err);
-    return cachedClusters || [];
+    return cache.cachedClusters || [];
   }
 }
 
@@ -207,8 +229,9 @@ interface WriteVaultResult {
 }
 
 function writeStoredClustersDisk(records: StoredClusterRecord[]): { diskOk: boolean; diskError?: string } {
-  cachedClusters = records;
-  lastClusterSync = Date.now();
+  const cache = getVaultCache();
+  cache.cachedClusters = records;
+  cache.lastClusterSync = Date.now();
   try {
     ensureStoreDir();
     fs.writeFileSync(STORE_FILE, JSON.stringify(records, null, 2), 'utf-8');
@@ -371,7 +394,8 @@ export function getAllClusters(): SanitizedClusterInfo[] {
 }
 
 export async function getAllClustersAsync(): Promise<SanitizedClusterInfo[]> {
-  if (cachedClusters === null || Date.now() - lastClusterSync >= CLUSTER_SYNC_INTERVAL_MS) {
+  const cache = getVaultCache();
+  if (cache.cachedClusters === null || Date.now() - cache.lastClusterSync >= CLUSTER_SYNC_INTERVAL_MS) {
     await syncClustersFromKubeSecret().catch(() => []);
   }
   return sanitizeRecords(readStoredClusters());

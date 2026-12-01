@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
 import { UserSession } from './jwt';
-import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
+import { readKubeSecretKey, writeKubeSecretKey, isKubeSecretRbacCooldown } from './k8s-secret-vault';
 
 export interface StoredUser {
   username: string;
@@ -28,18 +28,37 @@ function ensureStoreDir(): void {
   }
 }
 
-let cachedUsers: StoredUser[] | null = null;
-let lastUsersSync = 0;
-const USERS_SYNC_INTERVAL_MS = 4000;
+const USERS_SYNC_INTERVAL_MS = 60_000;
+
+const globalForAuthCache = globalThis as typeof globalThis & {
+  __nextkubeAuthUsersCache?: {
+    cachedUsers: StoredUser[] | null;
+    lastUsersSync: number;
+  };
+};
+
+function getUsersCache() {
+  if (!globalForAuthCache.__nextkubeAuthUsersCache) {
+    globalForAuthCache.__nextkubeAuthUsersCache = {
+      cachedUsers: null,
+      lastUsersSync: 0,
+    };
+  }
+  return globalForAuthCache.__nextkubeAuthUsersCache;
+}
 
 async function syncUsersFromKubeSecret(): Promise<StoredUser[]> {
-  lastUsersSync = Date.now();
+  const cache = getUsersCache();
+  cache.lastUsersSync = Date.now();
+  if (isKubeSecretRbacCooldown()) {
+    return cache.cachedUsers || [];
+  }
   try {
     const raw = await readKubeSecretKey('users.json');
     if (raw) {
       const parsed: StoredUser[] = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        cachedUsers = parsed;
+        cache.cachedUsers = parsed;
         try {
           ensureStoreDir();
           fs.writeFileSync(USERS_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
@@ -52,24 +71,22 @@ async function syncUsersFromKubeSecret(): Promise<StoredUser[]> {
   } catch {
     // ignore
   }
-  return cachedUsers || [];
+  return cache.cachedUsers || [];
 }
-
-// Initial sync on module load
-syncUsersFromKubeSecret().catch(() => {});
 
 /**
  * Reads persistent users from .nextkube/users.json with K8s Secret replication.
  * If file does not exist, seeds it with initial default admin.
  */
 export function readStoredUsers(): StoredUser[] {
+  const cache = getUsersCache();
   // If cache is fresh, return immediately
-  if (cachedUsers !== null && Date.now() - lastUsersSync < USERS_SYNC_INTERVAL_MS) {
-    return cachedUsers;
+  if (cache.cachedUsers !== null && Date.now() - cache.lastUsersSync < USERS_SYNC_INTERVAL_MS) {
+    return cache.cachedUsers;
   }
 
-  // Trigger non-blocking async sync if interval elapsed
-  if (Date.now() - lastUsersSync >= USERS_SYNC_INTERVAL_MS) {
+  // Trigger non-blocking async sync if interval elapsed and RBAC is not in cooldown
+  if (Date.now() - cache.lastUsersSync >= USERS_SYNC_INTERVAL_MS && !isKubeSecretRbacCooldown()) {
     syncUsersFromKubeSecret().catch(() => {});
   }
 
@@ -93,21 +110,21 @@ export function readStoredUsers(): StoredUser[] {
       } catch (err) {
         console.warn('[NextKube Auth] Failed to write initial users.json to disk (filesystem may be read-only):', err);
       }
-      cachedUsers = [fallbackAdmin];
+      cache.cachedUsers = [fallbackAdmin];
       return [fallbackAdmin];
     }
 
     const raw = fs.readFileSync(USERS_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      cachedUsers = parsed;
+      cache.cachedUsers = parsed;
       return parsed;
     }
-    cachedUsers = [fallbackAdmin];
+    cache.cachedUsers = [fallbackAdmin];
     return [fallbackAdmin];
   } catch (err) {
     console.warn('[NextKube Auth] Error reading users.json from disk, falling back to in-memory admin:', err);
-    return cachedUsers || [fallbackAdmin];
+    return cache.cachedUsers || [fallbackAdmin];
   }
 }
 
@@ -115,8 +132,9 @@ export function readStoredUsers(): StoredUser[] {
  * Writes users list back to .nextkube/users.json and replicates to K8s Secret.
  */
 export function writeStoredUsers(users: StoredUser[]): void {
-  cachedUsers = users;
-  lastUsersSync = Date.now();
+  const cache = getUsersCache();
+  cache.cachedUsers = users;
+  cache.lastUsersSync = Date.now();
   try {
     ensureStoreDir();
     fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf-8');

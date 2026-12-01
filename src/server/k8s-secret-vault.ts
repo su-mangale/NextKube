@@ -3,13 +3,34 @@ import fs from 'fs';
 
 const SECRET_NAME = 'nextkube-vault';
 const KUBE_TIMEOUT_MS = 5000;
-const RBAC_WARN_INTERVAL_MS = 60_000;
+const RBAC_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes backoff after 403 Forbidden
 
-let cachedCoreApi: k8s.CoreV1Api | null = null;
-let initChecked = false;
-let rbacForbidden = false;
-let lastRbacWarnAt = 0;
-let lastVaultError: string | undefined;
+interface VaultGlobalState {
+  cachedCoreApi: k8s.CoreV1Api | null;
+  initChecked: boolean;
+  rbacForbidden: boolean;
+  rbacCooldownUntil: number;
+  warnedRbac: boolean;
+  lastVaultError?: string;
+}
+
+const globalForVault = globalThis as typeof globalThis & {
+  __nextkubeSecretVaultState?: VaultGlobalState;
+};
+
+function getState(): VaultGlobalState {
+  if (!globalForVault.__nextkubeSecretVaultState) {
+    globalForVault.__nextkubeSecretVaultState = {
+      cachedCoreApi: null,
+      initChecked: false,
+      rbacForbidden: false,
+      rbacCooldownUntil: 0,
+      warnedRbac: false,
+      lastVaultError: undefined,
+    };
+  }
+  return globalForVault.__nextkubeSecretVaultState;
+}
 
 export interface KubeSecretWriteResult {
   ok: boolean;
@@ -42,8 +63,9 @@ function getVaultNamespace(): string {
 }
 
 function getCoreApi(): k8s.CoreV1Api | null {
-  if (initChecked) return cachedCoreApi;
-  initChecked = true;
+  const state = getState();
+  if (state.initChecked) return state.cachedCoreApi;
+  state.initChecked = true;
 
   try {
     const saTokenPath = '/var/run/secrets/kubernetes.io/serviceaccount/token';
@@ -52,8 +74,8 @@ function getCoreApi(): k8s.CoreV1Api | null {
     }
     const kc = new k8s.KubeConfig();
     kc.loadFromCluster();
-    cachedCoreApi = kc.makeApiClient(k8s.CoreV1Api);
-    return cachedCoreApi;
+    state.cachedCoreApi = kc.makeApiClient(k8s.CoreV1Api);
+    return state.cachedCoreApi;
   } catch {
     return null;
   }
@@ -85,30 +107,50 @@ function withVaultTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   });
 }
 
-function logThrottledRbacWarning(operation: string, ns: string): void {
-  const now = Date.now();
-  if (now - lastRbacWarnAt < RBAC_WARN_INTERVAL_MS) return;
-  lastRbacWarnAt = now;
-  console.warn(
-    `[K8sSecretVault] RBAC 403 Forbidden during ${operation} on secret "${SECRET_NAME}" in namespace "${ns}". ` +
-      `Multi-replica Secret sync is disabled; falling back to local vault storage. Apply deploy/nextkube-rbac.yaml to enable shared cluster Secret persistence.`
-  );
+function recordRbacForbidden(operation: string, ns: string): void {
+  const state = getState();
+  state.rbacForbidden = true;
+  state.rbacCooldownUntil = Date.now() + RBAC_COOLDOWN_MS;
+  state.lastVaultError = `ServiceAccount in "${ns}" lacks RBAC permissions for Secret "${SECRET_NAME}" (403 Forbidden).`;
+
+  if (!state.warnedRbac) {
+    state.warnedRbac = true;
+    console.warn(
+      `[K8sSecretVault] RBAC 403 Forbidden during ${operation} on secret "${SECRET_NAME}" in namespace "${ns}". ` +
+        `Multi-replica Secret sync paused for 10m; using local vault storage. Apply deploy/nextkube-rbac.yaml to enable shared Secret persistence.`
+    );
+  }
+}
+
+function clearRbacForbidden(): void {
+  const state = getState();
+  state.rbacForbidden = false;
+  state.rbacCooldownUntil = 0;
+  state.warnedRbac = false;
+  state.lastVaultError = undefined;
+}
+
+export function isKubeSecretRbacCooldown(): boolean {
+  const state = getState();
+  return state.rbacForbidden && Date.now() < state.rbacCooldownUntil;
 }
 
 export function getKubeSecretVaultStatus(): KubeSecretVaultStatus {
   const client = getCoreApi();
+  const state = getState();
   return {
     inCluster: Boolean(client),
     namespace: getVaultNamespace(),
     secretName: SECRET_NAME,
-    rbacForbidden,
-    lastError: lastVaultError,
+    rbacForbidden: state.rbacForbidden,
+    lastError: state.lastVaultError,
   };
 }
 
 export async function readKubeSecretKey(key: string): Promise<string | null> {
   const client = getCoreApi();
   if (!client) return null;
+  if (isKubeSecretRbacCooldown()) return null;
 
   const ns = getVaultNamespace();
   try {
@@ -116,8 +158,7 @@ export async function readKubeSecretKey(key: string): Promise<string | null> {
       client.readNamespacedSecret({ name: SECRET_NAME, namespace: ns }),
       `read/${key}`
     );
-    rbacForbidden = false;
-    lastVaultError = undefined;
+    clearRbacForbidden();
     const rawB64 = secret.data?.[key];
     if (!rawB64) return null;
     return Buffer.from(rawB64, 'base64').toString('utf-8');
@@ -125,13 +166,12 @@ export async function readKubeSecretKey(key: string): Promise<string | null> {
     const code = getStatusCode(err);
     if (code === 404) return null;
     if (code === 403) {
-      rbacForbidden = true;
-      lastVaultError = `ServiceAccount in "${ns}" lacks RBAC permissions for Secret "${SECRET_NAME}" (403 Forbidden).`;
-      logThrottledRbacWarning(`read/${key}`, ns);
+      recordRbacForbidden(`read/${key}`, ns);
       return null;
     }
-    lastVaultError = err?.message || String(err);
-    console.warn(`[K8sSecretVault] Could not read ${SECRET_NAME}/${key}:`, lastVaultError);
+    const errMsg = err?.message || String(err);
+    getState().lastVaultError = errMsg;
+    console.warn(`[K8sSecretVault] Could not read ${SECRET_NAME}/${key}:`, errMsg);
     return null;
   }
 }
@@ -155,10 +195,8 @@ export async function writeKubeSecretKeyDetailed(key: string, value: string): Pr
     } catch (readErr: any) {
       const code = getStatusCode(readErr);
       if (code === 403) {
-        rbacForbidden = true;
-        lastVaultError = `ServiceAccount in "${ns}" lacks RBAC permissions to read/update Secret "${SECRET_NAME}" (403 Forbidden).`;
-        logThrottledRbacWarning(`write/${key}`, ns);
-        return { ok: false, inCluster: true, forbidden: true, error: lastVaultError };
+        recordRbacForbidden(`write/${key}`, ns);
+        return { ok: false, inCluster: true, forbidden: true, error: getState().lastVaultError };
       }
       if (code !== 404) {
         throw readErr;
@@ -200,19 +238,16 @@ export async function writeKubeSecretKeyDetailed(key: string, value: string): Pr
       );
     }
 
-    rbacForbidden = false;
-    lastVaultError = undefined;
+    clearRbacForbidden();
     return { ok: true, inCluster: true };
   } catch (err: any) {
     const code = getStatusCode(err);
     if (code === 403) {
-      rbacForbidden = true;
-      lastVaultError = `ServiceAccount in "${ns}" lacks RBAC permissions to create/update Secret "${SECRET_NAME}" (403 Forbidden).`;
-      logThrottledRbacWarning(`write/${key}`, ns);
-      return { ok: false, inCluster: true, forbidden: true, error: lastVaultError };
+      recordRbacForbidden(`write/${key}`, ns);
+      return { ok: false, inCluster: true, forbidden: true, error: getState().lastVaultError };
     }
     const errMsg = err?.message || String(err);
-    lastVaultError = errMsg;
+    getState().lastVaultError = errMsg;
     console.warn(`[K8sSecretVault] Could not write ${SECRET_NAME}/${key}:`, errMsg);
     return { ok: false, inCluster: true, error: errMsg };
   }

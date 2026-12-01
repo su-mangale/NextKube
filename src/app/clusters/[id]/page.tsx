@@ -37,22 +37,18 @@ import {
   Checkbox,
   useTheme,
 } from '@mui/material';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import SearchIcon from '@mui/icons-material/Search';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CloseIcon from '@mui/icons-material/Close';
 import ClearIcon from '@mui/icons-material/Clear';
 import ReportProblemIcon from '@mui/icons-material/ReportProblem';
-import FullscreenIcon from '@mui/icons-material/Fullscreen';
-import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import CodeIcon from '@mui/icons-material/Code';
 import AddIcon from '@mui/icons-material/Add';
 import StorageIcon from '@mui/icons-material/Storage';
-import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import HistoryIcon from '@mui/icons-material/History';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
@@ -156,6 +152,7 @@ import {
   useShortcuts,
   matchesShortcut,
   DraggablePaper,
+  LogsViewerDialog,
   NoClusterView,
 } from '@/shared';
 
@@ -623,11 +620,22 @@ spec:
     };
   }, [id, queryClient, refetchEvents, effectiveClusterId, availableClusters.length]);
 
+  const selectedWorkloadType = useMemo(() => {
+    if (!selectedResource) return '';
+    return String(selectedResource.kind || selectedResource.resourceType || '').toLowerCase();
+  }, [selectedResource]);
+
+  const isWorkloadRolloutTarget =
+    selectedWorkloadType.includes('deploy') ||
+    selectedWorkloadType.includes('daemon') ||
+    selectedWorkloadType.includes('stateful');
+
   const { data: rolloutRevisions = [], isLoading: _rolloutsLoading, refetch: refetchRolloutHistory } = useRolloutHistory(
     id,
     selectedResource?.name || '',
     selectedResource?.namespace || '',
-    Boolean(selectedResource) && (rolloutDialogOpen || activeTab === 2 || diffViewerOpen)
+    Boolean(selectedResource) && isWorkloadRolloutTarget && (rolloutDialogOpen || diffViewerOpen),
+    selectedWorkloadType || 'deployment'
   );
 
   const isDataLoading = metricsLoading && podsLoading && nodesLoading;
@@ -2168,206 +2176,6 @@ spec:
     setSelectedNamespace(ns);
     if (activeTab === 0) {
       setActiveTab(1); // Auto-switch from Overview to Pods tab on namespace selection
-    }
-  };
-
-  const filteredLogsLines = useMemo(() => {
-    if (!logsContent) return [];
-    const lines = logsContent.split('\n');
-    if (!logsSearchQuery.trim()) return lines;
-    const query = logsSearchQuery.toLowerCase();
-    return lines.filter((line) => line.toLowerCase().includes(query));
-  }, [logsContent, logsSearchQuery]);
-
-  const displayLogsContent = useMemo(() => {
-    return filteredLogsLines.join('\n');
-  }, [filteredLogsLines]);
-
-  const formatLogTimestamp = (timestampStr: string, mode: 'local' | 'utc'): string => {
-    try {
-      const d = new Date(timestampStr);
-      if (isNaN(d.getTime())) return timestampStr;
-
-      if (mode === 'utc') {
-        return d.toISOString().replace('T', ' ').replace('Z', ' UTC');
-      }
-
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const hours = String(d.getHours()).padStart(2, '0');
-      const minutes = String(d.getMinutes()).padStart(2, '0');
-      const seconds = String(d.getSeconds()).padStart(2, '0');
-      const millis = String(d.getMilliseconds()).padStart(3, '0');
-
-      return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${millis}`;
-    } catch {
-      return timestampStr;
-    }
-  };
-
-  const renderEnhancedLogLine = (
-    rawLine: string,
-    searchQuery: string,
-    timeMode: 'local' | 'utc'
-  ) => {
-    const line = rawLine;
-
-    // Pod multi-container / deployment header styling
-    if (line.startsWith('==================== [POD:')) {
-      return (
-        <Box
-          sx={{
-            color: isDark ? '#38bdf8' : '#0284c7',
-            fontWeight: 800,
-            py: 0.4,
-            bgcolor: isDark ? 'rgba(56,189,248,0.1)' : '#e0f2fe',
-            px: 1,
-            borderRadius: 1,
-            my: 0.6,
-            border: isDark ? '1px solid rgba(56,189,248,0.2)' : '1px solid #bae6fd',
-          }}
-        >
-          {line}
-        </Box>
-      );
-    }
-
-    // Detect leading RFC3339 / ISO timestamp: e.g. "2026-08-15T05:08:18.123456789Z" or "2026-08-15 05:08:18.123"
-    const tsMatch = line.match(/^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s+(.*)$/);
-    let timestampEl: React.ReactNode = null;
-    let restOfLine = line;
-
-    if (tsMatch) {
-      const originalTs = tsMatch[1];
-      restOfLine = tsMatch[2];
-      const displayTs = formatLogTimestamp(originalTs, timeMode);
-      timestampEl = (
-        <Box
-          component="span"
-          sx={{
-            color: isDark ? '#64748b' : '#64748b',
-            pr: 1.5,
-            userSelect: 'none',
-            fontFamily: 'monospace',
-            fontSize: '0.76rem',
-            flexShrink: 0,
-          }}
-        >
-          {displayTs}
-        </Box>
-      );
-    }
-
-    // Token regex for log levels and common HTTP verbs
-    const tokenRegex = /\b(ERROR|FATAL|PANIC|CRITICAL|EXCEPTION|WARN|WARNING|INFO|NOTICE|DEBUG|TRACE|GET|POST|PUT|DELETE|PATCH|OPTIONS|HEAD)\b/gi;
-
-    const renderLevelTokens = (segment: string, keyPrefix: string) => {
-      const parts = segment.split(tokenRegex);
-      return parts.map((token, idx) => {
-        const upper = token.toUpperCase();
-        let color: string | null = null;
-        let bgcolor: string | null = null;
-
-        if (['ERROR', 'FATAL', 'PANIC', 'CRITICAL', 'EXCEPTION'].includes(upper)) {
-          color = isDark ? '#f87171' : '#dc2626';
-          bgcolor = isDark ? 'rgba(239, 68, 68, 0.18)' : '#fee2e2';
-        } else if (['WARN', 'WARNING'].includes(upper)) {
-          color = isDark ? '#fbbf24' : '#d97706';
-          bgcolor = isDark ? 'rgba(245, 158, 11, 0.18)' : '#fef3c7';
-        } else if (['INFO', 'NOTICE'].includes(upper)) {
-          color = isDark ? '#38bdf8' : '#0284c7';
-        } else if (['DEBUG', 'TRACE'].includes(upper)) {
-          color = isDark ? '#a78bfa' : '#7c3aed';
-        } else if (['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(upper)) {
-          color = isDark ? '#34d399' : '#059669';
-          bgcolor = isDark ? 'rgba(52, 211, 153, 0.12)' : '#d1fae5';
-        }
-
-        if (color) {
-          return (
-            <Box
-              component="span"
-              key={`${keyPrefix}-${idx}`}
-              sx={{
-                color,
-                bgcolor: bgcolor || 'transparent',
-                px: bgcolor ? 0.6 : 0,
-                py: bgcolor ? 0.05 : 0,
-                borderRadius: 0.8,
-                fontWeight: 750,
-              }}
-            >
-              {token}
-            </Box>
-          );
-        }
-        return token;
-      });
-    };
-
-    const renderTokens = (text: string) => {
-      if (searchQuery.trim()) {
-        const qRegex = new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-        const parts = text.split(qRegex);
-        return parts.map((part, i) =>
-          part.toLowerCase() === searchQuery.toLowerCase() ? (
-            <Box
-              component="mark"
-              key={i}
-              sx={{
-                bgcolor: isDark ? 'rgba(234, 179, 8, 0.35)' : 'rgba(250, 204, 21, 0.4)',
-                color: isDark ? '#fde047' : '#854d0e',
-                borderRadius: '2px',
-                px: '3px',
-                fontWeight: 800,
-              }}
-            >
-              {part}
-            </Box>
-          ) : (
-            renderLevelTokens(part, `q-${i}`)
-          )
-        );
-      }
-      return renderLevelTokens(text, 'base');
-    };
-
-    return (
-      <Box sx={{ py: 0.1, display: 'flex', alignItems: 'flex-start', fontFamily: 'inherit' }}>
-        {timestampEl}
-        <Box component="span" sx={{ flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-          {renderTokens(restOfLine)}
-        </Box>
-      </Box>
-    );
-  };
-
-  const handleDownloadLogs = () => {
-    const textToDownload = logsContent || displayLogsContent;
-    if (!textToDownload) return;
-    const element = document.createElement('a');
-    const file = new Blob([textToDownload], { type: 'text/plain;charset=utf-8' });
-    element.href = URL.createObjectURL(file);
-    const resName = selectedResource?.name || 'resource';
-    const contSuffix = selectedContainer ? `-${selectedContainer}` : '';
-    element.download = `${resName}${contSuffix}-logs.log`;
-    document.body.appendChild(element);
-    element.click();
-    document.body.removeChild(element);
-    URL.revokeObjectURL(element.href);
-  };
-
-  const [logsCopied, setLogsCopied] = useState(false);
-  const handleCopyLogsWithFeedback = async () => {
-    try {
-      const textToCopy = logsContent || displayLogsContent;
-      if (!textToCopy) return;
-      await navigator.clipboard.writeText(textToCopy);
-      setLogsCopied(true);
-      setTimeout(() => setLogsCopied(false), 2000);
-    } catch {
-      // ignore clipboard error
     }
   };
 
@@ -5348,563 +5156,38 @@ spec:
       />
 
       {/* Logs Dialog */}
-      <Dialog
+      <LogsViewerDialog
         open={logsDialogOpen}
-        onClose={(e, reason) => {
-          if (reason === 'backdropClick') return;
-          setLogsDialogOpen(false);
+        maximized={logsDialogMaximized}
+        onToggleMaximize={() => setLogsDialogMaximized((v) => !v)}
+        onClose={() => setLogsDialogOpen(false)}
+        zIndex={topWindow === 'logs' ? 1330 : 1315}
+        onFocusWindow={() => setTopWindow('logs')}
+        resourceType={logsResourceType}
+        resourceName={selectedResource?.name || ''}
+        namespace={selectedResource?.namespace || 'default'}
+        containers={selectedResource?.containers || []}
+        selectedContainer={selectedContainer}
+        onSelectContainer={(newCont) => {
+          setSelectedContainer(newCont);
+          handleRefreshLogs(logsTimeFrame, newCont);
         }}
-        PaperComponent={DraggablePaper}
-        maxWidth={logsDialogMaximized ? false : "md"}
-        fullWidth
-        fullScreen={logsDialogMaximized}
-        hideBackdrop={true}
-        disableEnforceFocus={true}
-        sx={{
-          zIndex: topWindow === 'logs' ? 1330 : 1315,
-          pointerEvents: 'none',
-          '& .MuiDialog-container': {
-            pointerEvents: 'none',
-          },
-          '& .MuiPaper-root': {
-            pointerEvents: 'auto',
-          },
+        timeFrame={logsTimeFrame}
+        previous={logsPrevious}
+        onChangeTimeFrame={(newTf) => {
+          setLogsTimeFrame(newTf);
+          setLogsPrevious(newTf === 'pre');
+          handleRefreshLogs(newTf);
         }}
-        slotProps={{
-          paper: {
-            onClick: () => setTopWindow('logs'),
-            onMouseDown: () => setTopWindow('logs'),
-            sx: {
-              bgcolor: isDark ? '#0a0e17' : '#ffffff',
-              backgroundImage: 'none',
-              borderRadius: logsDialogMaximized ? 0 : 3,
-              border: logsDialogMaximized ? 'none' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
-              overflow: 'hidden',
-              boxShadow: isDark
-                ? '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
-                : '0 25px 50px -12px rgba(15, 23, 42, 0.16)',
-            },
-          },
-        }}
-      >
-        {/* Minimalist, Clean Header Bar */}
-        <DialogTitle
-          sx={{
-            bgcolor: isDark ? '#0f1422' : '#f8fafc',
-            color: isDark ? '#f0f6fc' : '#0f172a',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            px: 3,
-            py: 1.75,
-            borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0',
-            flexWrap: 'wrap',
-            gap: 1.5,
-          }}
-        >
-          {/* Left: Clean Title without resource name */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <ReceiptLongIcon sx={{ color: isDark ? '#38bdf8' : '#0284c7', fontSize: 22 }} />
-            <Typography variant="h6" sx={{ color: isDark ? '#f8fafc' : '#0f172a', fontWeight: 800, fontSize: '1rem', lineHeight: 1.2 }}>
-              {logsResourceType === 'deployment' ? 'Deployment Logs' : 'Pod Logs'}
-            </Typography>
-          </Box>
-
-          {/* Center: Controls Stack in Uniform Height */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            {/* Container Selector if Pod has multiple containers or container list */}
-            {selectedResource?.containers && selectedResource.containers.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <Select
-                  value={selectedContainer || selectedResource.containers[0] || ''}
-                  onChange={(e) => {
-                    const newCont = e.target.value;
-                    setSelectedContainer(newCont);
-                    handleRefreshLogs(logsTimeFrame, newCont);
-                  }}
-                  displayEmpty
-                  renderValue={(val) => (
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                      <ViewSidebarRoundedIcon sx={{ fontSize: 16, color: isDark ? '#38bdf8' : '#0284c7' }} />
-                      <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {val === '__all__' ? 'All Containers' : (val || 'Container')}
-                      </Typography>
-                      {selectedResource.containers.length > 1 && (
-                        <Chip
-                          label={`${selectedResource.containers.length}`}
-                          size="small"
-                          sx={{ height: 16, fontSize: '0.6rem', fontWeight: 800, px: 0.2, bgcolor: isDark ? 'rgba(56, 189, 248, 0.2)' : 'rgba(2, 132, 199, 0.15)' }}
-                        />
-                      )}
-                    </Box>
-                  )}
-                  MenuProps={{
-                    sx: { zIndex: 2000 },
-                    slotProps: {
-                      root: {
-                        sx: { zIndex: 2000 },
-                      },
-                      paper: {
-                        sx: {
-                          zIndex: 2000,
-                          bgcolor: isDark ? '#0f1422' : '#ffffff',
-                          color: isDark ? '#f0f6fc' : '#0f172a',
-                          border: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
-                          borderRadius: 1.5,
-                          boxShadow: isDark ? '0 20px 40px -10px rgba(0, 0, 0, 0.85)' : '0 20px 40px -10px rgba(15, 23, 42, 0.15)',
-                          backgroundImage: 'none',
-                          mt: 0.5,
-                          '& .MuiMenuItem-root': {
-                            fontSize: '0.8rem',
-                            color: isDark ? '#cbd5e1' : '#334155',
-                            borderRadius: 1,
-                            py: 0.6,
-                            px: 1.25,
-                            my: 0.2,
-                            '&:hover': {
-                              bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#f1f5f9',
-                              color: isDark ? '#f8fafc' : '#0f172a',
-                            },
-                            '&.Mui-selected': {
-                              bgcolor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)',
-                              color: isDark ? '#38bdf8' : '#0284c7',
-                              fontWeight: 700,
-                            },
-                          },
-                        },
-                      },
-                    },
-                  }}
-                  sx={{
-                    height: 30,
-                    bgcolor: isDark ? '#0a0e17' : '#ffffff',
-                    color: isDark ? '#38bdf8' : '#0284c7',
-                    fontSize: '0.75rem',
-                    borderRadius: 1.5,
-                    fontWeight: 700,
-                    '& .MuiOutlinedInput-notchedOutline': {
-                      borderColor: isDark ? 'rgba(56, 189, 248, 0.4)' : '#bae6fd',
-                    },
-                    '&:hover .MuiOutlinedInput-notchedOutline': {
-                      borderColor: isDark ? '#38bdf8' : '#0284c7',
-                    },
-                    '& .MuiSvgIcon-root': { color: isDark ? '#38bdf8' : '#0284c7', fontSize: 18 },
-                  }}
-                >
-                  {selectedResource.containers.length > 1 && (
-                    <MenuItem value="__all__" sx={{ fontSize: '0.8rem', fontWeight: 700, color: 'primary.main' }}>
-                      All Containers ({selectedResource.containers.length})
-                    </MenuItem>
-                  )}
-                  {selectedResource.containers.map((cName: string) => (
-                    <MenuItem key={cName} value={cName} sx={{ fontSize: '0.8rem' }}>
-                      {cName}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            )}
-
-            {/* Time Frame & Pre Selector */}
-            <FormControl size="small" sx={{ minWidth: 95 }}>
-              <Select
-                value={logsTimeFrame}
-                onChange={(e) => {
-                  const newTf = e.target.value;
-                  setLogsTimeFrame(newTf);
-                  setLogsPrevious(newTf === 'pre');
-                  handleRefreshLogs(newTf);
-                }}
-                MenuProps={{
-                  sx: { zIndex: 2000 },
-                  slotProps: {
-                    root: {
-                      sx: { zIndex: 2000 },
-                    },
-                    paper: {
-                      sx: {
-                        zIndex: 2000,
-                        bgcolor: isDark ? '#0f1422' : '#ffffff',
-                        color: isDark ? '#f0f6fc' : '#0f172a',
-                        border: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
-                        borderRadius: 1.5,
-                        boxShadow: isDark
-                          ? '0 20px 40px -10px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.06)'
-                          : '0 20px 40px -10px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.05)',
-                        backgroundImage: 'none',
-                        mt: 0.5,
-                        '& .MuiList-root': {
-                          p: 0.5,
-                        },
-                        '& .MuiMenuItem-root': {
-                          fontSize: '0.8rem',
-                          color: isDark ? '#cbd5e1' : '#334155',
-                          borderRadius: 1,
-                          py: 0.6,
-                          px: 1.25,
-                          my: 0.2,
-                          '&:hover': {
-                            bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#f1f5f9',
-                            color: isDark ? '#f8fafc' : '#0f172a',
-                          },
-                          '&.Mui-selected': {
-                            bgcolor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)',
-                            color: isDark ? '#38bdf8' : '#0284c7',
-                            fontWeight: 700,
-                            '&:hover': {
-                              bgcolor: isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.16)',
-                            },
-                          },
-                        },
-                        '& .MuiDivider-root': {
-                          my: 0.5,
-                          borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0',
-                        },
-                      },
-                    },
-                  },
-                }}
-                sx={{
-                  height: 30,
-                  bgcolor: isDark ? '#0a0e17' : '#ffffff',
-                  color: logsTimeFrame === 'pre' ? '#f59e0b' : isDark ? '#f0f6fc' : '#0f172a',
-                  fontSize: '0.75rem',
-                  borderRadius: 1.5,
-                  fontWeight: 700,
-                  '& .MuiOutlinedInput-notchedOutline': {
-                    borderColor: logsTimeFrame === 'pre' ? 'rgba(245,158,11,0.5)' : isDark ? 'rgba(255,255,255,0.12)' : '#cbd5e1',
-                  },
-                  '&:hover .MuiOutlinedInput-notchedOutline': {
-                    borderColor: logsTimeFrame === 'pre' ? '#f59e0b' : isDark ? 'rgba(255,255,255,0.25)' : '#94a3b8',
-                  },
-                  '& .MuiSvgIcon-root': { color: logsTimeFrame === 'pre' ? '#f59e0b' : isDark ? '#94a3b8' : '#64748b', fontSize: 18 },
-                }}
-              >
-                <MenuItem value="all" sx={{ fontSize: '0.8rem' }}>All Logs</MenuItem>
-                <MenuItem value="5m" sx={{ fontSize: '0.8rem' }}>Since 5m</MenuItem>
-                <MenuItem value="15m" sx={{ fontSize: '0.8rem' }}>Since 15m</MenuItem>
-                <MenuItem value="30m" sx={{ fontSize: '0.8rem' }}>Since 30m</MenuItem>
-                <MenuItem value="1h" sx={{ fontSize: '0.8rem' }}>Since 1h</MenuItem>
-                <MenuItem value="6h" sx={{ fontSize: '0.8rem' }}>Since 6h</MenuItem>
-                <MenuItem value="24h" sx={{ fontSize: '0.8rem' }}>Since 24h</MenuItem>
-                <Divider sx={{ my: 0.5, borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0' }} />
-                <MenuItem value="pre" sx={{ fontSize: '0.8rem', color: '#f59e0b', fontWeight: 800 }}>
-                  pre (Previous)
-                </MenuItem>
-              </Select>
-            </FormControl>
-
-            {/* Timezone Switch Button (Local Time vs UTC) */}
-            <Tooltip title={`Switch Timezone (Currently displaying: ${logsTimeMode === 'local' ? `Local Browser Time [${userTimezone}]` : 'Raw Pod Time [UTC]'})`}>
-              <Button
-                size="small"
-                onClick={() => setLogsTimeMode(logsTimeMode === 'local' ? 'utc' : 'local')}
-                startIcon={<AccessTimeIcon sx={{ fontSize: 15 }} />}
-                sx={{
-                  color: logsTimeMode === 'local' ? (isDark ? '#38bdf8' : '#0284c7') : (isDark ? '#94a3b8' : '#64748b'),
-                  bgcolor: logsTimeMode === 'local' ? (isDark ? 'rgba(56, 189, 248, 0.12)' : '#e0f2fe') : (isDark ? '#0a0e17' : '#ffffff'),
-                  border: `1px solid ${logsTimeMode === 'local' ? (isDark ? 'rgba(56, 189, 248, 0.35)' : '#7dd3fc') : (isDark ? 'rgba(255,255,255,0.12)' : '#cbd5e1')}`,
-                  borderRadius: 1.5,
-                  height: 30,
-                  px: 1.2,
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  whiteSpace: 'nowrap',
-                  '&:hover': {
-                    bgcolor: logsTimeMode === 'local' ? (isDark ? 'rgba(56, 189, 248, 0.2)' : '#bae6fd') : (isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9'),
-                    borderColor: logsTimeMode === 'local' ? '#38bdf8' : (isDark ? 'rgba(255,255,255,0.25)' : '#94a3b8'),
-                  },
-                }}
-              >
-                {logsTimeMode === 'local' ? 'Local Time' : 'UTC'}
-              </Button>
-            </Tooltip>
-
-            {/* Search Field */}
-            <TextField
-              size="small"
-              placeholder="Search logs..."
-              value={logsSearchQuery}
-              onChange={(e) => setLogsSearchQuery(e.target.value)}
-              slotProps={{
-                input: {
-                  startAdornment: <SearchIcon sx={{ color: isDark ? 'rgba(255,255,255,0.4)' : '#94a3b8', fontSize: 16, mr: 0.5 }} />,
-                  endAdornment: logsSearchQuery ? (
-                    <IconButton
-                      size="small"
-                      onClick={() => setLogsSearchQuery('')}
-                      sx={{ color: isDark ? 'rgba(255,255,255,0.4)' : '#94a3b8', p: 0.2, '&:hover': { color: isDark ? '#f8fafc' : '#0f172a' } }}
-                    >
-                      <ClearIcon sx={{ fontSize: 14 }} />
-                    </IconButton>
-                  ) : null,
-                },
-              }}
-              sx={{
-                width: 170,
-                '& .MuiOutlinedInput-root': {
-                  bgcolor: isDark ? '#0a0e17' : '#ffffff',
-                  color: isDark ? '#f0f6fc' : '#0f172a',
-                  fontSize: '0.78rem',
-                  height: 30,
-                  borderRadius: 1.5,
-                  pr: 0.5,
-                  '& fieldset': { borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#cbd5e1' },
-                  '&:hover fieldset': { borderColor: isDark ? 'rgba(255,255,255,0.25)' : '#94a3b8' },
-                },
-              }}
-            />
-
-            {/* Live Search Matched Badge */}
-            {logsSearchQuery.trim() && (
-              <Chip
-                label={`${filteredLogsLines.length} matched`}
-                size="small"
-                sx={{
-                  bgcolor: filteredLogsLines.length > 0 ? 'rgba(56,189,248,0.15)' : 'rgba(239,68,68,0.15)',
-                  color: filteredLogsLines.length > 0 ? '#38bdf8' : '#ef4444',
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  height: 22,
-                }}
-              />
-            )}
-
-            {/* Refresh Button */}
-            <Tooltip title="Refresh Logs">
-              <IconButton
-                size="small"
-                onClick={() => handleRefreshLogs(logsTimeFrame)}
-                disabled={logsLoading}
-                sx={{
-                  color: isDark ? '#cbd5e1' : '#475569',
-                  border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #cbd5e1',
-                  borderRadius: 1.5,
-                  p: 0.6,
-                  '&:hover': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
-                  },
-                }}
-              >
-                <RefreshIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-
-            {/* Copy Full Logs Button */}
-            <Tooltip title={logsCopied ? "Copied Full Logs to Clipboard!" : "Copy Full Logs to Clipboard"}>
-              <Button
-                size="small"
-                onClick={handleCopyLogsWithFeedback}
-                startIcon={logsCopied ? <CheckIcon sx={{ fontSize: 15 }} /> : <ContentCopyIcon sx={{ fontSize: 15 }} />}
-                sx={{
-                  height: 30,
-                  px: 1.2,
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  color: logsCopied ? '#22c55e' : (isDark ? '#e2e8f0' : '#334155'),
-                  bgcolor: logsCopied ? (isDark ? 'rgba(34, 197, 94, 0.15)' : '#f0fdf4') : (isDark ? 'rgba(255,255,255,0.05)' : '#ffffff'),
-                  border: '1px solid',
-                  borderColor: logsCopied ? 'rgba(34, 197, 94, 0.4)' : (isDark ? 'rgba(255,255,255,0.14)' : '#cbd5e1'),
-                  borderRadius: 1.5,
-                  whiteSpace: 'nowrap',
-                  '&:hover': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.1)' : '#f1f5f9',
-                    borderColor: isDark ? '#38bdf8' : '#0284c7',
-                  },
-                }}
-              >
-                {logsCopied ? 'Copied Full Logs' : 'Copy Full Logs'}
-              </Button>
-            </Tooltip>
-
-            {/* Download Logs Button */}
-            <Tooltip title="Download Full Logs as File">
-              <Button
-                size="small"
-                onClick={handleDownloadLogs}
-                startIcon={<FileDownloadIcon sx={{ fontSize: 15 }} />}
-                sx={{
-                  height: 30,
-                  px: 1.2,
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  color: isDark ? '#e2e8f0' : '#334155',
-                  bgcolor: isDark ? 'rgba(255,255,255,0.05)' : '#ffffff',
-                  border: '1px solid',
-                  borderColor: isDark ? 'rgba(255,255,255,0.14)' : '#cbd5e1',
-                  borderRadius: 1.5,
-                  whiteSpace: 'nowrap',
-                  '&:hover': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.1)' : '#f1f5f9',
-                    borderColor: isDark ? '#38bdf8' : '#0284c7',
-                  },
-                }}
-              >
-                Download Logs
-              </Button>
-            </Tooltip>
-          </Box>
-
-          {/* Far Right Corner: Window Controls Pinned to the Right */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-            {/* Maximize / Restore Window */}
-            <Tooltip title={logsDialogMaximized ? 'Restore Window' : 'Maximize Window'}>
-              <IconButton
-                size="small"
-                onClick={() => setLogsDialogMaximized(!logsDialogMaximized)}
-                sx={{
-                  color: isDark ? '#e2e8f0' : '#475569',
-                  border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #cbd5e1',
-                  borderRadius: 1.5,
-                  p: 0.6,
-                  '&:hover': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
-                  },
-                }}
-              >
-                {logsDialogMaximized ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
-              </IconButton>
-            </Tooltip>
-
-            {/* Close Window */}
-            <Tooltip title="Close Window">
-              <IconButton
-                size="small"
-                onClick={() => setLogsDialogOpen(false)}
-                sx={{
-                  color: isDark ? '#e2e8f0' : '#475569',
-                  border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #cbd5e1',
-                  borderRadius: 1.5,
-                  p: 0.6,
-                  '&:hover': {
-                    bgcolor: 'rgba(239, 68, 68, 0.15)',
-                    borderColor: 'rgba(239, 68, 68, 0.4)',
-                    color: '#f87171',
-                  },
-                }}
-              >
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </DialogTitle>
-
-        {/* Log Stream Content */}
-        <DialogContent
-          sx={{
-            bgcolor: isDark ? '#0a0e17' : '#f8fafc',
-            color: isDark ? '#c9d1d9' : '#0f172a',
-            p: 2,
-            fontFamily: 'Consolas, Monaco, monospace',
-            fontSize: '0.8rem',
-            minHeight: 380,
-            height: logsDialogMaximized ? 'calc(100vh - 128px)' : '100%',
-            flexGrow: 1,
-            overflowY: 'auto',
-          }}
-        >
-          {logsLoading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-              <CircularProgress sx={{ color: isDark ? '#38bdf8' : '#0284c7' }} />
-            </Box>
-          ) : filteredLogsLines.length === 0 ? (
-            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', py: 6, gap: 1.5 }}>
-              <Typography variant="body2" sx={{ color: isDark ? '#8b949e' : '#64748b', fontWeight: 600 }}>
-                {logsSearchQuery.trim()
-                  ? `No log lines matching "${logsSearchQuery}"`
-                  : 'No logs available for this resource.'}
-              </Typography>
-              {logsSearchQuery.trim() && (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => setLogsSearchQuery('')}
-                  sx={{ color: isDark ? '#38bdf8' : '#0284c7', borderColor: isDark ? 'rgba(56,189,248,0.3)' : '#bae6fd', textTransform: 'none', fontSize: '0.75rem', fontWeight: 700 }}
-                >
-                  Clear Search Filter
-                </Button>
-              )}
-            </Box>
-          ) : (
-            <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', lineHeight: 1.6 }}>
-              {filteredLogsLines.map((line, idx) => (
-                <React.Fragment key={idx}>
-                  {renderEnhancedLogLine(line, logsSearchQuery.trim(), logsTimeMode)}
-                </React.Fragment>
-              ))}
-            </Box>
-          )}
-        </DialogContent>
-
-        {/* Sleek Status Footer Bar */}
-        <DialogActions
-          sx={{
-            px: 3,
-            py: 1.25,
-            bgcolor: isDark ? '#0f1422' : '#f8fafc',
-            borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 1,
-          }}
-        >
-          {/* Left: Resource Name & Namespace & Pre Indicator */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Chip
-              label={`${logsResourceType === 'deployment' ? 'Deployment' : 'Pod'}: ${selectedResource?.name}`}
-              size="small"
-              sx={{
-                bgcolor: isDark ? 'rgba(56,189,248,0.15)' : '#e0f2fe',
-                color: isDark ? '#38bdf8' : '#0284c7',
-                fontSize: '0.72rem',
-                fontWeight: 800,
-                fontFamily: 'monospace',
-                height: 24,
-                borderRadius: 1.5,
-              }}
-            />
-            <Chip
-              label={`Namespace: ${selectedResource?.namespace || 'default'}`}
-              size="small"
-              sx={{
-                bgcolor: isDark ? 'rgba(148,163,184,0.12)' : '#e2e8f0',
-                color: isDark ? '#cbd5e1' : '#475569',
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                height: 24,
-                borderRadius: 1.5,
-              }}
-            />
-            {(logsTimeFrame === 'pre' || logsPrevious) && (
-              <Chip
-                label="⚠️ Previous Terminated Container (pre)"
-                size="small"
-                color="warning"
-                sx={{
-                  fontSize: '0.7rem',
-                  fontWeight: 800,
-                  height: 24,
-                  borderRadius: 1.5,
-                }}
-              />
-            )}
-          </Box>
-
-          {/* Right: Line Count Telemetry */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="caption" sx={{ color: isDark ? '#8b949e' : '#64748b', fontWeight: 600, fontFamily: 'monospace' }}>
-              {logsSearchQuery.trim()
-                ? `${filteredLogsLines.length} matched / ${logsContent ? logsContent.split('\n').length : 0} lines`
-                : `${logsContent ? logsContent.split('\n').length : 0} lines`}
-            </Typography>
-          </Box>
-        </DialogActions>
-      </Dialog>
+        timeMode={logsTimeMode}
+        onToggleTimeMode={() => setLogsTimeMode((m) => (m === 'local' ? 'utc' : 'local'))}
+        userTimezone={userTimezone}
+        searchQuery={logsSearchQuery}
+        onChangeSearchQuery={setLogsSearchQuery}
+        logsContent={logsContent}
+        loading={logsLoading}
+        onRefresh={() => handleRefreshLogs(logsTimeFrame)}
+      />
 
       {/* Set Container Image Dialog */}
       <Dialog open={imageDialogOpen} onClose={() => !imageLoading && setImageDialogOpen(false)} maxWidth="xs" fullWidth>

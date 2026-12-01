@@ -3106,7 +3106,12 @@ export async function fetchWorkloadRolloutHistory(
         }
       }
     } catch (err: any) {
-      console.warn(`[K8sClient] fetchWorkloadRolloutHistory live fetch failed for ${name}:`, err?.message);
+      const code = err?.code ?? err?.statusCode ?? err?.response?.statusCode;
+      if (code === 404 || (typeof err?.body === 'string' && err.body.includes('"code":404'))) {
+        return [];
+      }
+      console.warn(`[K8sClient] fetchWorkloadRolloutHistory live fetch failed for ${name}:`, err?.message || err);
+      return [];
     }
   }
 

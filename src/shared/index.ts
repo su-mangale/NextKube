@@ -35,6 +35,7 @@ export { default as NodeDrainDialog, type NodeDrainDialogProps } from './compone
 export { default as SecurityPostureDrawer, type SecurityPostureDrawerProps } from './components/SecurityPostureDrawer';
 export { default as NamespaceClonerDialog, type NamespaceClonerDialogProps } from './components/NamespaceClonerDialog';
 export { DraggablePaper, type DraggablePaperProps } from './components/DraggablePaper';
+export { LogsViewerDialog, type LogsViewerDialogProps } from './components/LogsViewerDialog';
 export { NoClusterView } from './components/NoClusterView';
 export { StatusBadge, inferStatusTone, type StatusBadgeProps, type BadgeTone } from './components/StatusBadge';
 export * from './components/QueryProvider';
