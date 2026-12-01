@@ -340,14 +340,16 @@ export function ActionDock({
           flexDirection: 'column',
           alignItems: 'center',
           gap: 0.65,
-          p: 0.65,
-          borderRadius: 2.5,
-          bgcolor: isDark ? '#101319' : '#ffffff',
+          p: 0.7,
+          borderRadius: 3,
+          bgcolor: isDark ? 'rgba(17, 21, 30, 0.88)' : 'rgba(255, 255, 255, 0.92)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
           border: '1px solid',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.1)',
+          borderColor: isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.1)',
           boxShadow: isDark
-            ? '0 12px 32px rgba(0, 0, 0, 0.55)'
-            : '0 8px 24px rgba(15, 23, 42, 0.08)',
+            ? 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 16px 40px rgba(0, 0, 0, 0.6)'
+            : 'inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 28px rgba(15, 23, 42, 0.1)',
         }}
       >
         <DockRailButton

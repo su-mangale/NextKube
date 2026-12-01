@@ -36,5 +36,6 @@ export { default as SecurityPostureDrawer, type SecurityPostureDrawerProps } fro
 export { default as NamespaceClonerDialog, type NamespaceClonerDialogProps } from './components/NamespaceClonerDialog';
 export { DraggablePaper, type DraggablePaperProps } from './components/DraggablePaper';
 export { NoClusterView } from './components/NoClusterView';
+export { StatusBadge, inferStatusTone, type StatusBadgeProps, type BadgeTone } from './components/StatusBadge';
 export * from './components/QueryProvider';
 export * from './hooks/use-auth';

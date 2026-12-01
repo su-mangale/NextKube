@@ -26,10 +26,16 @@ body {
   min-height: 100vh;
 }
 
-/* Crisp keyboard focus visibility */
-:focus-visible {
+/* Crisp keyboard focus visibility (exclude internal MUI inputs whose container handles focus) */
+:focus-visible:not(.MuiInputBase-input):not(.MuiSelect-select):not(.MuiNativeSelect-select) {
   outline: 2px solid #3b82f6;
   outline-offset: 2px;
+}
+
+/* Remove inner browser focus outline on MUI inputs where MuiOutlinedInput styles the border */
+.MuiInputBase-input:focus-visible,
+.MuiSelect-select:focus-visible {
+  outline: none;
 }
 
 /* Subtle engineering scrollbars */

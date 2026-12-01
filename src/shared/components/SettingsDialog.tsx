@@ -619,9 +619,10 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
             height: '100%',
             display: 'flex',
             flexDirection: 'column',
-            bgcolor: isDark ? '#0a0e17' : '#ffffff',
-            borderRadius: 3,
-            border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
+            bgcolor: 'background.paper',
+            borderRadius: 2.25,
+            border: '1px solid',
+            borderColor: 'divider',
             overflow: 'hidden',
           }}
         >

@@ -73,6 +73,7 @@ import DynamicFeedIcon from '@mui/icons-material/DynamicFeedRounded';
 import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -80,6 +81,7 @@ import {
   useColorMode,
   MONO_FONT_FAMILY,
   EASE_OUT,
+  StatusBadge,
   useCurrentUser,
   logout,
   useDashboardData,
@@ -156,6 +158,47 @@ import {
   DraggablePaper,
   NoClusterView,
 } from '@/shared';
+
+const TAB_TITLE_MAP: Record<number, string> = {
+  0: 'Overview',
+  1: 'Pods',
+  2: 'Deployments',
+  3: 'DaemonSets',
+  4: 'StatefulSets',
+  5: 'ReplicaSets',
+  6: 'Jobs',
+  7: 'CronJobs',
+  8: 'Services',
+  9: 'Ingresses',
+  10: 'Network Policies',
+  11: 'ConfigMaps',
+  12: 'Secrets',
+  13: 'PersistentVolumeClaims',
+  14: 'Storage Classes',
+  15: 'Nodes',
+  16: 'Service Accounts',
+  17: 'Roles',
+  18: 'Role Bindings',
+  19: 'Custom Resources',
+  20: 'Events',
+  21: 'HorizontalPodAutoscalers',
+  22: 'PersistentVolumes',
+  23: 'Gateway API',
+  24: 'Audit Trail',
+  25: 'Helm Management',
+  26: 'Topology Map',
+  27: 'Settings',
+  28: 'Port Forwarding',
+  30: 'GitOps Overview',
+  32: 'Security & CIS Audit',
+  33: 'Git Sources (SOT)',
+  34: 'OCI Repositories',
+  35: 'Buckets (S3)',
+  36: 'Helm Repositories',
+  37: 'Kustomizations',
+  38: 'Helm Releases',
+  39: 'Image Automations',
+};
 
 export default function ClusterDetailPage() {
   const routeParams = useParams();
@@ -2709,28 +2752,28 @@ spec:
   }
 
   const status = clusterMeta?.status || dashboardInfo?.status || 'Healthy';
+  const activeViewLabel = TAB_TITLE_MAP[activeTab] || 'Cluster View';
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden' }}>
-      {/* Edge-to-Edge Top Console Header Bar */}
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden', bgcolor: 'background.default' }}>
+      {/* Studio Top Console Header Bar */}
       <Box
         component="header"
         sx={{
-          py: 1,
-          px: 2.5,
-          bgcolor: isDark ? '#0c0f14' : '#ffffff',
+          height: 52,
+          px: 2,
+          bgcolor: isDark ? '#0d1017' : '#ffffff',
           borderBottom: '1px solid',
           borderColor: 'divider',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          flexWrap: 'wrap',
           gap: 1.5,
           flexShrink: 0,
           zIndex: 10,
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
           <Tooltip title={sidebarVisible ? "Collapse Sidebar (Ctrl+B / ⌘B)" : "Expand Sidebar (Ctrl+B / ⌘B)"}>
             <IconButton
               aria-label={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
@@ -2740,7 +2783,7 @@ spec:
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1.5,
-                p: 0.7,
+                p: 0.65,
                 bgcolor: !sidebarVisible
                   ? (isDark ? 'rgba(59, 130, 246, 0.14)' : 'rgba(37, 99, 235, 0.09)')
                   : 'transparent',
@@ -2756,86 +2799,139 @@ spec:
           </Tooltip>
 
           <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              px: 1.25,
-              py: 0.45,
-              borderRadius: 1.5,
-              bgcolor: isDark ? '#101319' : '#f6f7f9',
-              border: '1px solid',
-              borderColor: 'divider',
-            }}
-          >
+            component="img"
+            src="/icon.svg"
+            alt="NextKube"
+            sx={{ width: 22, height: 22, borderRadius: 0.75, flexShrink: 0, display: { xs: 'none', sm: 'block' } }}
+          />
+
+          {/* Cluster Switcher Pill */}
+          <Tooltip title="Switch Kubernetes cluster (Alt+S)">
             <Box
+              component="button"
+              type="button"
+              onClick={() => setSwitchClusterOpen(true)}
               sx={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                bgcolor: status === 'Healthy' ? 'success.main' : 'warning.main',
-              }}
-            />
-            <Typography
-              variant="body2"
-              sx={{
-                fontWeight: 600,
-                fontFamily: MONO_FONT_FAMILY,
-                color: 'text.primary',
-                fontSize: '0.8125rem',
-              }}
-            >
-              {clusterMeta?.name || 'Kubernetes Cluster'}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{
-                fontWeight: 600,
-                fontSize: '0.68rem',
-                px: 0.75,
-                py: 0.1,
-                borderRadius: 1,
-                bgcolor: status === 'Healthy'
-                  ? (isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(5, 150, 105, 0.1)')
-                  : (isDark ? 'rgba(217, 119, 6, 0.16)' : 'rgba(217, 119, 6, 0.1)'),
-                color: status === 'Healthy' ? 'success.main' : 'warning.main',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                px: 1.25,
+                py: 0.45,
+                borderRadius: 1.75,
+                bgcolor: isDark ? '#11151e' : '#f4f6f9',
+                border: '1px solid',
+                borderColor: 'divider',
+                cursor: 'pointer',
+                transition: `border-color 140ms ${EASE_OUT}, background-color 140ms ${EASE_OUT}`,
+                '&:hover': {
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(15, 23, 42, 0.2)',
+                  bgcolor: isDark ? '#161b26' : '#eef1f6',
+                },
               }}
             >
-              {status}
-            </Typography>
-            <Tooltip title="Disconnect this Kubernetes cluster from NextKube">
-              <Button
-                variant="text"
-                color="error"
-                size="small"
-                startIcon={<LinkOffIcon sx={{ fontSize: '0.85rem !important' }} />}
-                onClick={handleDisconnectCluster}
+              <Typography
+                variant="body2"
                 sx={{
-                  fontWeight: 500,
-                  fontSize: '0.72rem',
-                  height: 22,
-                  py: 0,
-                  px: 0.75,
-                  borderRadius: 1,
-                  '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.08)' },
+                  fontWeight: 600,
+                  fontFamily: MONO_FONT_FAMILY,
+                  color: 'text.primary',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                Disconnect
-              </Button>
-            </Tooltip>
-          </Box>
+                {clusterMeta?.name || 'Kubernetes Cluster'}
+              </Typography>
+              <StatusBadge label={status} tone={status === 'Healthy' ? 'success' : 'warning'} />
+              <SwapHorizRoundedIcon aria-hidden="true" sx={{ fontSize: 15, color: 'text.secondary' }} />
+            </Box>
+          </Tooltip>
+
+          <Tooltip title="Disconnect cluster from NextKube">
+            <IconButton
+              aria-label="Disconnect cluster"
+              onClick={handleDisconnectCluster}
+              size="small"
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: 1.5,
+                p: 0.6,
+                color: 'text.secondary',
+                '&:hover': {
+                  color: 'error.main',
+                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                  bgcolor: 'rgba(239, 68, 68, 0.08)',
+                },
+              }}
+            >
+              <LinkOffIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+
+          <Typography sx={{ color: 'text.secondary', opacity: 0.35, display: { xs: 'none', md: 'block' } }}>/</Typography>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 600,
+              fontSize: '0.84rem',
+              color: 'text.primary',
+              display: { xs: 'none', md: 'block' },
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {activeViewLabel}
+          </Typography>
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, ml: 'auto' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
+          {/* Quick Command Palette Trigger */}
+          <Tooltip title="Open Command Palette (Ctrl+K / ⌘K)">
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => setCommandPaletteOpen(true)}
+              sx={{
+                height: 32,
+                px: 1.25,
+                gap: 1,
+                display: { xs: 'none', lg: 'inline-flex' },
+                color: 'text.secondary',
+                fontSize: '0.76rem',
+              }}
+            >
+              <SearchIcon sx={{ fontSize: 15 }} />
+              <span>Quick jump</span>
+              <Box
+                component="kbd"
+                sx={{
+                  px: 0.55,
+                  py: 0.1,
+                  borderRadius: 0.75,
+                  fontSize: '0.64rem',
+                  fontFamily: MONO_FONT_FAMILY,
+                  bgcolor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f4f9',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                }}
+              >
+                ⌘K
+              </Box>
+            </Button>
+          </Tooltip>
+
           {/* Namespace Dropdown Selector */}
-          <FormControl size="small" sx={{ minWidth: 180 }}>
+          <FormControl size="small" sx={{ minWidth: 168 }}>
             <InputLabel id="namespace-select-label">Namespace</InputLabel>
             <Select
               labelId="namespace-select-label"
               value={selectedNamespace}
               label="Namespace"
               onChange={(e) => handleNamespaceChange(e.target.value)}
-              sx={{ borderRadius: 1.5, fontSize: '0.8125rem' }}
+              sx={{
+                height: 32,
+                fontSize: '0.8rem',
+                bgcolor: isDark ? '#11151e' : '#ffffff',
+              }}
             >
               <MenuItem value="all">
                 <em>All Namespaces</em>
@@ -2857,7 +2953,7 @@ spec:
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1.5,
-                p: 0.7,
+                p: 0.65,
                 color: 'text.secondary',
                 '&:hover': {
                   bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
@@ -2878,7 +2974,7 @@ spec:
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1.5,
-                p: 0.7,
+                p: 0.65,
                 color: 'text.secondary',
                 '&:hover': {
                   bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
@@ -2899,7 +2995,7 @@ spec:
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1.5,
-                p: 0.7,
+                p: 0.65,
                 color: 'text.secondary',
                 '&:hover': {
                   bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
@@ -2910,6 +3006,20 @@ spec:
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+
+          <Button
+            variant="contained"
+            color="primary"
+            size="small"
+            startIcon={<AddIcon aria-hidden="true" sx={{ fontSize: '1rem !important' }} />}
+            onClick={() => {
+              setCreateDialogOpen(true);
+              setTopWindow('yamlCreate');
+            }}
+            sx={{ height: 32, px: 1.5, display: { xs: 'none', sm: 'inline-flex' } }}
+          >
+            Apply YAML
+          </Button>
         </Box>
       </Box>
 
@@ -3260,7 +3370,16 @@ spec:
               </Typography>
             </Box>
           ) : (
-            <Box sx={{ flexGrow: 1, overflowY: 'auto', borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
+            <Box
+              sx={{
+                flexGrow: 1,
+                overflowY: 'auto',
+                borderRadius: 2.25,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: activeTab === 0 ? 'transparent' : 'background.paper',
+              }}
+            >
               {/* TAB 0: OVERVIEW */}
               {activeTab === 0 && (
                 <ClusterOverviewObservability
@@ -3367,18 +3486,10 @@ spec:
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', fontSize: '0.78rem' }}>{pod.ready || '1/1'}</TableCell>
                         <TableCell>
                           <Tooltip title={pod.status !== 'Running' && pod.status !== 'Completed' ? 'Click for root-cause diagnosis' : ''}>
-                            <Chip
+                            <StatusBadge
                               label={pod.status}
-                              size="small"
-                              color={pod.status === 'Running' ? 'success' : pod.status === 'Pending' ? 'warning' : 'error'}
+                              tone={pod.status === 'Running' ? 'success' : pod.status === 'Pending' ? 'warning' : pod.status === 'Completed' || pod.status === 'Succeeded' ? 'neutral' : 'error'}
                               onClick={pod.status !== 'Running' && pod.status !== 'Completed' ? () => setDiagnosticPod({ name: pod.name, namespace: pod.namespace || selectedNamespace || 'default' }) : undefined}
-                              sx={{
-                                fontSize: '0.68rem',
-                                fontWeight: 600,
-                                height: 21,
-                                borderRadius: 1,
-                                cursor: pod.status !== 'Running' && pod.status !== 'Completed' ? 'pointer' : 'default',
-                              }}
                             />
                           </Tooltip>
                         </TableCell>
@@ -3899,13 +4010,13 @@ spec:
                   <TableBody>
                     {paginate(filteredPVCs).map((pvc) => (
                       <TableRow key={`${pvc.namespace}-${pvc.name}`} hover>
-                        <TableCell sx={{ fontWeight: 700 }}>{pvc.name}</TableCell>
-                        <TableCell><Chip label={pvc.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
-                        <TableCell><Chip label={pvc.status} size="small" color={pvc.status === 'Bound' ? 'success' : 'warning'} sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{pvc.volume}</TableCell>
-                        <TableCell>{pvc.capacity}</TableCell>
-                        <TableCell>{pvc.storageClass}</TableCell>
-                        <TableCell>{pvc.age}</TableCell>
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{pvc.name}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pvc.namespace}</TableCell>
+                        <TableCell><StatusBadge label={pvc.status} tone={pvc.status === 'Bound' ? 'success' : 'warning'} /></TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pvc.volume}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.76rem' }}>{pvc.capacity}</TableCell>
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{pvc.storageClass}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{pvc.age}</TableCell>
                         {renderRowActionCell(pvc, 13)}
                       </TableRow>
                     ))}
@@ -3994,7 +4105,7 @@ spec:
                   <TableBody>
                     {paginate(filteredNodes).map((node) => (
                       <TableRow key={node.name} hover>
-                        <TableCell sx={{ fontWeight: 700, fontFamily: 'monospace', fontSize: '0.82rem' }}>
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontSize: '0.8rem', color: 'primary.main' }}>
                           <Tooltip title="Click to copy node name">
                             <Box
                               component="span"
@@ -4008,7 +4119,7 @@ spec:
                               }}
                               sx={{
                                 cursor: 'pointer',
-                                '&:hover': { color: 'primary.main', textDecoration: 'underline' },
+                                '&:hover': { textDecoration: 'underline' },
                               }}
                             >
                               {node.name}
@@ -4016,40 +4127,35 @@ spec:
                           </Tooltip>
                         </TableCell>
                         <TableCell>
-                          <Chip label={node.status} size="small" color={node.status === 'Ready' ? 'success' : 'error'} sx={{ fontSize: '0.65rem', fontWeight: 700, borderRadius: 1 }} />
+                          <StatusBadge label={node.status} tone={node.status === 'Ready' ? 'success' : 'error'} />
                         </TableCell>
-                        <TableCell><Chip label={node.roles ?? node.role} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
-                          {node.cpuCapacity ? (
-                            <Box sx={{ display: 'flex', gap: 0.5 }}>
-                              <Chip label={`${node.cpuCapacity} CPU`} size="small" variant="outlined" sx={{ fontSize: '0.62rem', height: 18 }} />
-                              <Chip label={node.memoryCapacity || '-'} size="small" variant="outlined" sx={{ fontSize: '0.62rem', height: 18 }} />
-                            </Box>
-                          ) : (
-                            '-'
-                          )}
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{node.roles ?? node.role}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.primary' }}>
+                          {node.cpuCapacity ? `${node.cpuCapacity} vCPU / ${node.memoryCapacity || '—'}` : '—'}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>Int: {node.internalIp} <br /> Ext: {node.externalIp}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{node.version}</TableCell>
-                        <TableCell>{node.age}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>
+                          Int: {node.internalIp}
+                          {node.externalIp && node.externalIp !== '<none>' ? (
+                            <>
+                              <br />
+                              Ext: {node.externalIp}
+                            </>
+                          ) : null}
+                        </TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{node.version}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{node.age}</TableCell>
                         <TableCell>
                           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
                             {node.unschedulable && (
-                              <Chip
-                                label="SchedulingDisabled"
-                                size="small"
-                                color="warning"
-                                variant="filled"
-                                sx={{ fontSize: '0.6rem', height: 18, fontWeight: 700 }}
-                              />
+                              <StatusBadge label="SchedulingDisabled" tone="warning" />
                             )}
                             {!node.cpuPressure && !node.memoryPressure && !node.diskPressure && !node.pidPressure ? (
-                              <Chip label="Healthy" size="small" color="success" variant="outlined" sx={{ fontSize: '0.6rem', height: 18 }} />
+                              <StatusBadge label="Healthy" tone="success" />
                             ) : (
                               <>
-                                {node.memoryPressure && <Chip label="MemPressure" size="small" color="warning" sx={{ fontSize: '0.6rem', height: 18 }} />}
-                                {node.diskPressure && <Chip label="DiskPressure" size="small" color="error" sx={{ fontSize: '0.6rem', height: 18 }} />}
-                                {node.pidPressure && <Chip label="PIDPressure" size="small" color="error" sx={{ fontSize: '0.6rem', height: 18 }} />}
+                                {node.memoryPressure && <StatusBadge label="MemPressure" tone="warning" />}
+                                {node.diskPressure && <StatusBadge label="DiskPressure" tone="error" />}
+                                {node.pidPressure && <StatusBadge label="PIDPressure" tone="error" />}
                               </>
                             )}
                           </Box>
@@ -4188,14 +4294,14 @@ spec:
                   <TableBody>
                     {paginate(filteredEvents).map((evt) => (
                       <TableRow key={evt.id} hover>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{evt.lastSeen}</TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', whiteSpace: 'nowrap' }}>{evt.lastSeen}</TableCell>
                         <TableCell>
-                          <Chip label={evt.type} size="small" color={evt.type === 'Warning' ? 'warning' : 'info'} sx={{ fontSize: '0.65rem', fontWeight: 700, borderRadius: 1 }} />
+                          <StatusBadge label={evt.type} tone={evt.type === 'Warning' ? 'warning' : 'info'} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700 }}>{evt.reason}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{evt.object}</TableCell>
-                        <TableCell><Chip label={evt.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
-                        <TableCell sx={{ fontSize: '0.8rem' }}>{evt.message}</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>{evt.reason}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'primary.main' }}>{evt.object}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{evt.namespace}</TableCell>
+                        <TableCell sx={{ fontSize: '0.79rem', color: 'text.secondary' }}>{evt.message}</TableCell>
                         {renderRowActionCell(evt, 20)}
                       </TableRow>
                     ))}
@@ -4258,16 +4364,16 @@ spec:
                   <TableBody>
                     {paginate(filteredPVs).map((pv) => (
                       <TableRow key={pv.name} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: 'monospace' }}>{pv.name}</TableCell>
-                        <TableCell sx={{ fontWeight: 700 }}>{pv.capacity}</TableCell>
-                        <TableCell sx={{ fontSize: '0.78rem' }}>{pv.accessModes}</TableCell>
-                        <TableCell sx={{ fontSize: '0.78rem' }}>{pv.reclaimPolicy}</TableCell>
+                        <TableCell sx={{ fontWeight: 500, color: 'primary.main', fontFamily: MONO_FONT_FAMILY, fontSize: '0.79rem' }}>{pv.name}</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>{pv.capacity}</TableCell>
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{pv.accessModes}</TableCell>
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{pv.reclaimPolicy}</TableCell>
                         <TableCell>
-                          <Chip label={pv.status} size="small" color={pv.status === 'Bound' ? 'success' : pv.status === 'Available' ? 'info' : 'warning'} sx={{ fontSize: '0.65rem', fontWeight: 700, borderRadius: 1 }} />
+                          <StatusBadge label={pv.status} tone={pv.status === 'Bound' ? 'success' : pv.status === 'Available' ? 'info' : 'warning'} />
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{pv.claim}</TableCell>
-                        <TableCell sx={{ fontSize: '0.78rem' }}>{pv.storageClass}</TableCell>
-                        <TableCell>{pv.age}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pv.claim}</TableCell>
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{pv.storageClass}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{pv.age}</TableCell>
                         {renderRowActionCell(pv, 22)}
                       </TableRow>
                     ))}
@@ -4292,16 +4398,16 @@ spec:
                   </TableHead>
                   <TableBody>
                     {paginate([...filteredGateways, ...filteredHTTPRoutes]).map((gw: any) => (
-                      <TableRow key={gw.name} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{gw.name}</TableCell>
-                        <TableCell><Chip label={gw.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{gw.className || gw.hostnames || '-'}</TableCell>
-                        <TableCell sx={{ fontSize: '0.78rem' }}>{gw.listeners || gw.parentRefs || '-'}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{gw.addresses || '-'}</TableCell>
+                      <TableRow key={`${gw.namespace}-${gw.name}`} hover>
+                        <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>{gw.name}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{gw.namespace}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.76rem' }}>{gw.className || gw.hostnames || '—'}</TableCell>
+                        <TableCell sx={{ fontSize: '0.76rem', color: 'text.secondary' }}>{gw.listeners || gw.parentRefs || '—'}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.76rem', color: 'text.secondary' }}>{gw.addresses || '—'}</TableCell>
                         <TableCell>
-                          <Chip label={gw.status || 'Active'} size="small" color={gw.status === 'Programmed' ? 'success' : 'info'} sx={{ fontSize: '0.65rem', fontWeight: 700, borderRadius: 1 }} />
+                          <StatusBadge label={gw.status || 'Active'} tone={gw.status === 'Programmed' ? 'success' : 'info'} />
                         </TableCell>
-                        <TableCell>{gw.age}</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>{gw.age}</TableCell>
                         {renderRowActionCell(gw, 23)}
                       </TableRow>
                     ))}
@@ -4364,71 +4470,45 @@ spec:
                       ) : (
                         paginate(filteredAuditLogs).map((entry) => (
                           <TableRow key={entry.id} hover>
-                            <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                            <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
                               {new Date(entry.timestamp).toLocaleString()}
                             </TableCell>
-                            <TableCell>
-                              <Chip
-                                label={entry.user}
-                                size="small"
-                                variant="outlined"
-                                color="info"
-                                sx={{ fontSize: '0.68rem', fontWeight: 700, borderRadius: 1 }}
-                              />
+                            <TableCell sx={{ fontWeight: 500, fontSize: '0.8rem', color: 'text.primary' }}>
+                              {entry.user}
                             </TableCell>
-                            <TableCell>
-                              <Chip
-                                label={entry.ip || '127.0.0.1'}
-                                size="small"
-                                sx={{
-                                  fontFamily: 'monospace',
-                                  fontSize: '0.68rem',
-                                  fontWeight: 700,
-                                  borderRadius: 1,
-                                  bgcolor: 'action.hover',
-                                  color: 'text.primary',
-                                }}
-                              />
+                            <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', fontSize: '0.75rem', color: 'text.secondary' }}>
+                              {entry.ip || '127.0.0.1'}
                             </TableCell>
                             <TableCell sx={{ fontSize: '0.74rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
                               {entry.device || 'Web Console'}
                             </TableCell>
                             <TableCell>
-                              <Chip
+                              <StatusBadge
                                 label={entry.action}
-                                size="small"
-                                color={
+                                mono
+                                dot={false}
+                                tone={
                                   entry.action === 'DELETE_RESOURCE' || entry.action === 'USER_LOGIN_FAILED'
                                     ? 'error'
                                     : entry.action === 'USER_LOGIN'
                                       ? 'success'
-                                      : entry.action === 'SCALE_REPLICAS'
-                                        ? 'primary'
-                                        : entry.action === 'ROLLOUT_RESTART'
-                                          ? 'warning'
-                                          : entry.action === 'GITOPS_SYNC'
-                                            ? 'secondary'
-                                            : 'info'
+                                      : entry.action === 'ROLLOUT_RESTART'
+                                        ? 'warning'
+                                        : 'info'
                                 }
-                                sx={{ fontSize: '0.65rem', fontWeight: 800, borderRadius: 1 }}
                               />
                             </TableCell>
-                            <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontSize: '0.8rem' }}>
+                            <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.78rem' }}>
                               {entry.resourceType ? `${entry.resourceType}/${entry.resourceName}` : entry.resourceName}
                             </TableCell>
-                            <TableCell>
-                              <Chip label={entry.namespace || 'system'} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} />
+                            <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>
+                              {entry.namespace || 'system'}
                             </TableCell>
-                            <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary' }}>
-                              {entry.details || '-'}
+                            <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', color: 'text.secondary' }}>
+                              {entry.details || '—'}
                             </TableCell>
                             <TableCell>
-                              <Chip
-                                label={entry.status}
-                                size="small"
-                                color={entry.status === 'SUCCESS' ? 'success' : 'error'}
-                                sx={{ fontSize: '0.65rem', fontWeight: 800, height: 20, borderRadius: 1 }}
-                              />
+                              <StatusBadge label={entry.status} tone={entry.status === 'SUCCESS' ? 'success' : 'error'} />
                             </TableCell>
                             {renderRowActionCell(entry, 24)}
                           </TableRow>
@@ -4524,51 +4604,39 @@ spec:
                         ) : (
                           paginate(filteredHelmReleases).map((release) => (
                             <TableRow key={`${release.namespace}-${release.name}`} hover>
-                              <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontSize: '0.82rem' }}>
+                              <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, color: 'primary.main', fontSize: '0.79rem' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                  <StorageIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+                                  <StorageIcon aria-hidden="true" sx={{ fontSize: 16, color: 'text.secondary' }} />
                                   {release.name}
                                 </Box>
                               </TableCell>
-                              <TableCell>
-                                <Chip label={release.namespace} size="small" sx={{ fontSize: '0.65rem', borderRadius: 1 }} />
+                              <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>
+                                {release.namespace}
                               </TableCell>
-                              <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                              <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.76rem' }}>
                                 {release.chart}
                                 {release.chartVersion ? ` (${release.chartVersion})` : ''}
                               </TableCell>
-                              <TableCell>
-                                <Chip label={release.appVersion || '-'} size="small" variant="outlined" sx={{ fontSize: '0.65rem', borderRadius: 1 }} />
+                              <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>
+                                {release.appVersion || '—'}
                               </TableCell>
                               <TableCell>
-                                <Chip
-                                  label={`rev ${release.revision}`}
-                                  size="small"
-                                  sx={{
-                                    fontSize: '0.65rem',
-                                    fontWeight: 800,
-                                    bgcolor: 'rgba(56, 189, 248, 0.15)',
-                                    color: '#38bdf8',
-                                    borderRadius: 1,
-                                  }}
-                                />
+                                <StatusBadge label={`rev ${release.revision}`} tone="info" dot={false} mono />
                               </TableCell>
                               <TableCell>
-                                <Chip
+                                <StatusBadge
                                   label={release.status}
-                                  size="small"
-                                  color={
+                                  tone={
                                     release.status === 'deployed'
                                       ? 'success'
                                       : release.status === 'failed'
                                         ? 'error'
                                         : 'warning'
                                   }
-                                  sx={{ fontSize: '0.65rem', fontWeight: 800, height: 20, borderRadius: 1 }}
                                 />
                               </TableCell>
-                              <TableCell sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
-                                {release.updated || release.age || '-'}
+                              <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
+                                {release.updated || release.age || '—'}
                               </TableCell>
                               {renderRowActionCell(release, 25)}
                             </TableRow>

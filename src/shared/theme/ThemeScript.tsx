@@ -16,10 +16,10 @@ export function ThemeScript() {
               var mode = (m === 'light') ? 'light' : 'dark';
               document.documentElement.setAttribute('data-theme', mode);
               if (mode === 'light') {
-                document.documentElement.style.backgroundColor = '#f6f7f9';
-                document.documentElement.style.color = '#111827';
+                document.documentElement.style.backgroundColor = '#f4f6f9';
+                document.documentElement.style.color = '#0f172a';
               } else {
-                document.documentElement.style.backgroundColor = '#0a0c10';
+                document.documentElement.style.backgroundColor = '#090b10';
                 document.documentElement.style.color = '#eef1f6';
               }
             } catch(e) {}
