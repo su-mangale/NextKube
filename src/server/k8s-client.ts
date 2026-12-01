@@ -2215,39 +2215,51 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
     };
 
     // 1. Tier 0: Ingresses
+    const serviceKeySet = new Set(services.map((s) => `${s.metadata?.namespace || 'default'}/${s.metadata?.name}`));
     for (const ing of ingresses) {
       const name = ing.metadata?.name || 'unknown';
       const ns = ing.metadata?.namespace || 'default';
       const hosts = (ing.spec?.rules || []).map((r) => r.host).filter(Boolean).join(', ') || '*';
+      const tlsCount = (ing.spec?.tls || []).length;
+      const lbAddr = ing.status?.loadBalancer?.ingress?.[0]?.ip || ing.status?.loadBalancer?.ingress?.[0]?.hostname;
       const id = `ingress:${ns}:${name}`;
-      addNode({
-        id,
-        kind: 'Ingress',
-        name,
-        namespace: ns,
-        status: 'Healthy',
-        detail: hosts,
-        labels: ing.metadata?.labels,
-        tier: 0,
-      });
 
-      // Link Ingress -> Services
+      const missingBackends: string[] = [];
       for (const rule of ing.spec?.rules || []) {
         for (const p of rule.http?.paths || []) {
           const backendSvc = p.backend?.service?.name;
           if (backendSvc) {
             const svcId = `service:${ns}:${backendSvc}`;
+            const exists = serviceKeySet.has(`${ns}/${backendSvc}`);
+            if (!exists) missingBackends.push(backendSvc);
             addEdge({
               id: `edge:${id}->${svcId}`,
               source: id,
               target: svcId,
               relation: 'routes-to',
               label: p.path || '/',
-              status: 'active',
+              status: exists ? 'active' : 'error',
             });
           }
         }
       }
+
+      addNode({
+        id,
+        kind: 'Ingress',
+        name,
+        namespace: ns,
+        status: missingBackends.length > 0 ? 'Warning' : 'Healthy',
+        detail: `${hosts}${tlsCount > 0 ? ' · TLS' : ''}`,
+        diagnostic:
+          missingBackends.length > 0
+            ? `Backend service not found: ${missingBackends.join(', ')}`
+            : undefined,
+        ip: lbAddr,
+        age: formatAge(ing.metadata?.creationTimestamp),
+        labels: ing.metadata?.labels,
+        tier: 0,
+      });
     }
 
     // 2. Tier 1: Services
@@ -2259,54 +2271,69 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       const ports = (svc.spec?.ports || []).map((p) => `${p.port}${p.nodePort ? `:${p.nodePort}` : ''}/${p.protocol || 'TCP'}`).join(', ');
       const selector = svc.spec?.selector;
 
-      addNode({
-        id,
-        kind: 'Service',
-        name,
-        namespace: ns,
-        status: 'Healthy',
-        detail: `${type} · ${ports || '<none>'}`,
-        ip: svc.spec?.clusterIP,
-        labels: svc.metadata?.labels,
-        tier: 1,
-      });
+      let matchedTargetCount = 0;
 
       // Match Service -> Workloads (Deployment, StatefulSet, DaemonSet)
       if (selector && Object.keys(selector).length > 0) {
+        const matchLabelsFn = (tplLabels?: Record<string, string>, matchLabels?: Record<string, string>) =>
+          Object.entries(selector).every(
+            ([k, v]) => (tplLabels && tplLabels[k] === v) || (matchLabels && matchLabels[k] === v)
+          );
+
         for (const dep of deployments) {
-          if (dep.metadata?.namespace === ns) {
-            const tplLabels = dep.spec?.template?.metadata?.labels;
-            const matchLabels = dep.spec?.selector?.matchLabels;
-            const matches = Object.entries(selector).every(
-              ([k, v]) => (tplLabels && tplLabels[k] === v) || (matchLabels && matchLabels[k] === v)
-            );
-            if (matches) {
-              const depId = `workload:${ns}:dep:${dep.metadata?.name}`;
-              addEdge({
-                id: `edge:${id}->${depId}`,
-                source: id,
-                target: depId,
-                relation: 'routes-to',
-                label: ports.split(',')[0]?.trim(),
-                status: 'active',
-              });
-            }
+          if (dep.metadata?.namespace === ns && matchLabelsFn(dep.spec?.template?.metadata?.labels, dep.spec?.selector?.matchLabels)) {
+            const depId = `workload:${ns}:dep:${dep.metadata?.name}`;
+            matchedTargetCount += 1;
+            addEdge({
+              id: `edge:${id}->${depId}`,
+              source: id,
+              target: depId,
+              relation: 'routes-to',
+              label: ports.split(',')[0]?.trim(),
+              status: 'active',
+            });
           }
         }
         for (const sts of statefulSets) {
-          if (sts.metadata?.namespace === ns) {
-            const tplLabels = sts.spec?.template?.metadata?.labels;
-            const matchLabels = sts.spec?.selector?.matchLabels;
-            const matches = Object.entries(selector).every(
-              ([k, v]) => (tplLabels && tplLabels[k] === v) || (matchLabels && matchLabels[k] === v)
-            );
-            if (matches) {
-              const stsId = `workload:${ns}:sts:${sts.metadata?.name}`;
+          if (sts.metadata?.namespace === ns && matchLabelsFn(sts.spec?.template?.metadata?.labels, sts.spec?.selector?.matchLabels)) {
+            const stsId = `workload:${ns}:sts:${sts.metadata?.name}`;
+            matchedTargetCount += 1;
+            addEdge({
+              id: `edge:${id}->${stsId}`,
+              source: id,
+              target: stsId,
+              relation: 'routes-to',
+              label: ports.split(',')[0]?.trim(),
+              status: 'active',
+            });
+          }
+        }
+        for (const ds of daemonSets) {
+          if (ds.metadata?.namespace === ns && matchLabelsFn(ds.spec?.template?.metadata?.labels, ds.spec?.selector?.matchLabels)) {
+            const dsId = `workload:${ns}:ds:${ds.metadata?.name}`;
+            matchedTargetCount += 1;
+            addEdge({
+              id: `edge:${id}->${dsId}`,
+              source: id,
+              target: dsId,
+              relation: 'routes-to',
+              label: ports.split(',')[0]?.trim(),
+              status: 'active',
+            });
+          }
+        }
+
+        // Also match standalone pods not managed by above workloads if 0 workloads matched
+        if (matchedTargetCount === 0) {
+          for (const pod of pods) {
+            if (pod.metadata?.namespace === ns && matchLabelsFn(pod.metadata?.labels, undefined)) {
+              const podId = `pod:${ns}:${pod.metadata?.name}`;
+              matchedTargetCount += 1;
               addEdge({
-                id: `edge:${id}->${stsId}`,
+                id: `edge:${id}->${podId}`,
                 source: id,
-                target: stsId,
-                relation: 'routes-to',
+                target: podId,
+                relation: 'selects',
                 label: ports.split(',')[0]?.trim(),
                 status: 'active',
               });
@@ -2314,6 +2341,27 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
           }
         }
       }
+
+      const hasSelector = Boolean(selector && Object.keys(selector).length > 0);
+      const isOrphanSelector = hasSelector && type !== 'ExternalName' && matchedTargetCount === 0;
+      const lbIp = svc.status?.loadBalancer?.ingress?.[0]?.ip || svc.status?.loadBalancer?.ingress?.[0]?.hostname;
+
+      addNode({
+        id,
+        kind: 'Service',
+        name,
+        namespace: ns,
+        status: isOrphanSelector ? 'Warning' : 'Healthy',
+        detail: `${type} · ${ports || '<none>'}`,
+        diagnostic: isOrphanSelector
+          ? `Selector (${Object.entries(selector!).map(([k, v]) => `${k}=${v}`).join(', ')}) matches 0 active workloads or pods`
+          : undefined,
+        ports: ports || undefined,
+        ip: lbIp || (svc.spec?.clusterIP !== 'None' ? svc.spec?.clusterIP : 'Headless'),
+        age: formatAge(svc.metadata?.creationTimestamp),
+        labels: svc.metadata?.labels,
+        tier: 1,
+      });
     }
 
     // 3. Tier 2: Workloads (Deployments, StatefulSets, DaemonSets)
@@ -2333,11 +2381,13 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
         name,
         namespace: ns,
         status,
-        detail: `${readyReplicas}/${replicas} Replicas`,
+        detail: `${readyReplicas}/${replicas} Ready`,
+        diagnostic: status !== 'Healthy' ? `${readyReplicas} of ${replicas} desired replicas ready` : undefined,
         readyReplicas,
         desiredReplicas: replicas,
         image,
         containers,
+        age: formatAge(dep.metadata?.creationTimestamp),
         labels: dep.metadata?.labels,
         tier: 2,
       });
@@ -2351,6 +2401,7 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       const readyReplicas = sts.status?.readyReplicas || 0;
       const status = readyReplicas === replicas && replicas > 0 ? 'Healthy' : readyReplicas === 0 ? 'Error' : 'Warning';
       const image = sts.spec?.template?.spec?.containers?.[0]?.image;
+      const containers = (sts.spec?.template?.spec?.containers || []).map((c) => c.name);
 
       addNode({
         id,
@@ -2358,10 +2409,13 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
         name,
         namespace: ns,
         status,
-        detail: `${readyReplicas}/${replicas} Replicas`,
+        detail: `${readyReplicas}/${replicas} Ready`,
+        diagnostic: status !== 'Healthy' ? `${readyReplicas} of ${replicas} stateful replicas ready` : undefined,
         readyReplicas,
         desiredReplicas: replicas,
         image,
+        containers,
+        age: formatAge(sts.metadata?.creationTimestamp),
         labels: sts.metadata?.labels,
         tier: 2,
       });
@@ -2375,6 +2429,7 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       const ready = ds.status?.numberReady || 0;
       const status = ready === desired && desired > 0 ? 'Healthy' : ready === 0 ? 'Error' : 'Warning';
       const image = ds.spec?.template?.spec?.containers?.[0]?.image;
+      const containers = (ds.spec?.template?.spec?.containers || []).map((c) => c.name);
 
       addNode({
         id,
@@ -2383,9 +2438,12 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
         namespace: ns,
         status,
         detail: `${ready}/${desired} Scheduled`,
+        diagnostic: status !== 'Healthy' ? `${ready} of ${desired} daemon pods ready` : undefined,
         readyReplicas: ready,
         desiredReplicas: desired,
         image,
+        containers,
+        age: formatAge(ds.metadata?.creationTimestamp),
         labels: ds.metadata?.labels,
         tier: 2,
       });
@@ -2400,21 +2458,29 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       const totalContainers = pod.spec?.containers?.length || 0;
       const readyContainers = containerStatuses.filter((c) => c.ready).length;
       const restarts = containerStatuses.reduce((acc, c) => acc + c.restartCount, 0);
-      const isCrashLoop = containerStatuses.some(
-        (c) => c.state?.waiting?.reason === 'CrashLoopBackOff' || c.state?.waiting?.reason === 'ImagePullBackOff'
-      );
+      const waitingReason = containerStatuses
+        .map((c) => c.state?.waiting?.reason || c.lastState?.terminated?.reason)
+        .filter(Boolean)[0];
+      const isCrashLoop = waitingReason === 'CrashLoopBackOff' || waitingReason === 'ImagePullBackOff' || waitingReason === 'ErrImagePull';
       const phase = pod.status?.phase || 'Unknown';
 
       let status = 'Healthy';
       if (isCrashLoop || restarts > 10 || phase === 'Failed') {
         status = 'Error';
-      } else if (phase === 'Pending' || readyContainers < totalContainers) {
+      } else if (phase === 'Pending' || (phase !== 'Succeeded' && readyContainers < totalContainers)) {
         status = 'Warning';
       }
 
       const image = pod.spec?.containers?.[0]?.image;
       const containers = (pod.spec?.containers || []).map((c) => c.name);
+      const containerPorts = (pod.spec?.containers || [])
+        .flatMap((c) => (c.ports || []).map((p) => `${p.containerPort}/${p.protocol || 'TCP'}`))
+        .join(', ');
       const nodeName = pod.spec?.nodeName;
+      const diagnostic =
+        status !== 'Healthy'
+          ? waitingReason || (phase === 'Pending' ? 'Pod pending scheduling or image pull' : `Pod ${phase} (${readyContainers}/${totalContainers} ready)`)
+          : undefined;
 
       addNode({
         id,
@@ -2422,12 +2488,15 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
         name,
         namespace: ns,
         status,
-        detail: `${readyContainers}/${totalContainers} Ready · ${restarts} Restarts`,
+        detail: `${readyContainers}/${totalContainers} Ready${restarts > 0 ? ` · ${restarts} Restarts` : ''}`,
+        diagnostic,
+        ports: containerPorts || undefined,
         restarts,
         ip: pod.status?.podIP,
         nodeName,
         image,
         containers,
+        age: formatAge(pod.metadata?.creationTimestamp),
         labels: pod.metadata?.labels,
         tier: 3,
       });
@@ -2538,40 +2607,67 @@ export async function fetchClusterTopology(clusterId: string, namespace?: string
       }
     }
 
-    // 5. Tier 4: Registered Nodes
+    // 5. Tier 4: Registered Nodes (enrich even if already added via Pod->Node edge)
     for (const node of nodesList) {
       const name = node.metadata?.name || 'unknown';
       const nodeId = `node:${name}`;
-      if (!nodeMap.has(nodeId)) {
-        const isReady = node.status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True');
-        addNode({
-          id: nodeId,
-          kind: 'Node',
-          name,
-          namespace: '',
-          status: isReady ? 'Healthy' : 'Error',
-          detail: 'Cluster Node',
-          tier: 4,
-        });
+      const isReady = node.status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True');
+      const pressureConds = (node.status?.conditions || [])
+        .filter((c) => c.type !== 'Ready' && c.status === 'True')
+        .map((c) => c.type);
+      const internalIp = node.status?.addresses?.find((a) => a.type === 'InternalIP')?.address;
+      const kubeletVer = node.status?.nodeInfo?.kubeletVersion || '';
+      const cpuCap = node.status?.allocatable?.['cpu'] || '';
+      const memCap = node.status?.allocatable?.['memory'] || '';
+      const scheduledPodsCount = pods.filter((p) => p.spec?.nodeName === name).length;
+      const nodeStatus = !isReady ? 'Error' : pressureConds.length > 0 ? 'Warning' : 'Healthy';
+      const existingNode = nodeMap.get(nodeId);
+      const enriched: TopologyNode = {
+        id: nodeId,
+        kind: 'Node',
+        name,
+        namespace: '',
+        status: nodeStatus,
+        detail: [ `${scheduledPodsCount} Pods`, cpuCap && `${cpuCap} CPU`, memCap && `${memCap} Mem`, kubeletVer ].filter(Boolean).join(' · '),
+        diagnostic: !isReady ? 'Node NotReady' : pressureConds.length > 0 ? `Node conditions: ${pressureConds.join(', ')}` : undefined,
+        ip: internalIp,
+        podCount: scheduledPodsCount,
+        age: formatAge(node.metadata?.creationTimestamp),
+        labels: node.metadata?.labels,
+        tier: 4,
+      };
+      if (existingNode) {
+        Object.assign(existingNode, enriched);
+      } else {
+        addNode(enriched);
       }
     }
 
-    // 6. Tier 4: PVCs
+    // 6. Tier 4: PVCs (enrich even if already added via Pod->PVC edge)
     for (const pvc of pvcs) {
       const name = pvc.metadata?.name || 'unknown';
       const ns = pvc.metadata?.namespace || 'default';
       const pvcId = `pvc:${ns}:${name}`;
-      if (!nodeMap.has(pvcId)) {
-        const isBound = pvc.status?.phase === 'Bound';
-        addNode({
-          id: pvcId,
-          kind: 'PVC',
-          name,
-          namespace: ns,
-          status: isBound ? 'Healthy' : 'Warning',
-          detail: `${pvc.spec?.resources?.requests?.['storage'] || ''} · ${pvc.status?.phase || 'Pending'}`,
-          tier: 4,
-        });
+      const isBound = pvc.status?.phase === 'Bound';
+      const cap = pvc.status?.capacity?.['storage'] || pvc.spec?.resources?.requests?.['storage'] || '';
+      const scName = pvc.spec?.storageClassName || '';
+      const existingPvc = nodeMap.get(pvcId);
+      const enriched: TopologyNode = {
+        id: pvcId,
+        kind: 'PVC',
+        name,
+        namespace: ns,
+        status: isBound ? 'Healthy' : 'Warning',
+        detail: `${cap || 'volume'} · ${pvc.status?.phase || 'Pending'}${scName ? ` (${scName})` : ''}`,
+        diagnostic: !isBound ? `PVC is ${pvc.status?.phase || 'Pending'} binding` : undefined,
+        age: formatAge(pvc.metadata?.creationTimestamp),
+        labels: pvc.metadata?.labels,
+        tier: 4,
+      };
+      if (existingPvc) {
+        Object.assign(existingPvc, enriched);
+      } else {
+        addNode(enriched);
       }
     }
 

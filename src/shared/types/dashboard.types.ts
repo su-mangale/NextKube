@@ -749,6 +749,9 @@ export interface TopologyNode {
   namespace: string;
   status: 'Healthy' | 'Warning' | 'Error' | 'Pending' | 'Terminating' | string;
   detail?: string;
+  diagnostic?: string;
+  ports?: string;
+  age?: string;
   restarts?: number;
   ip?: string;
   nodeName?: string;

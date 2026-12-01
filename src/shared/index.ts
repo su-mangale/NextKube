@@ -24,6 +24,7 @@ export { KeyboardShortcutsSettings } from './components/KeyboardShortcutsSetting
 export { SwitchClusterDialog, type SwitchClusterDialogProps } from './components/SwitchClusterDialog';
 export { ClusterOverviewObservability, type ClusterOverviewObservabilityProps } from './components/ClusterOverviewObservability';
 export { default as ClusterTopologyGraph, type ClusterTopologyGraphProps } from './components/ClusterTopologyGraph';
+export { TopologyInspectorPanel, type TopologyInspectorPanelProps } from './components/TopologyInspectorPanel';
 export { AddClusterDialog, type AddClusterDialogProps } from './components/AddClusterDialog';
 export { PodDiagnosticDialog, type PodDiagnosticDialogProps } from './components/PodDiagnosticDialog';
 export { CommandPalette, type CommandPaletteProps } from './components/CommandPalette';
