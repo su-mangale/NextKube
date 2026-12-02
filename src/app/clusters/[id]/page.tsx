@@ -4629,10 +4629,15 @@ spec:
                   <GitOpsDashboard
                     clusterId={effectiveClusterId}
                     namespaces={namespaces}
+                    pods={pods}
+                    events={events}
                     embedded={true}
                     initialTab={activeTab}
                     onClose={() => setActiveTab(0)}
                     onSyncSidebarTab={(tabNum) => setActiveTab(tabNum)}
+                    onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
+                    onOpenExec={(res) => handleOpenExec(res)}
+                    onViewYaml={(res) => handleOpenYaml(res)}
                   />
                 </Box>
               )}

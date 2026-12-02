@@ -1,4 +1,5 @@
 import * as k8s from '@kubernetes/client-node';
+import { dump as dumpYaml } from 'js-yaml';
 import { getClusterApiClients, formatAge } from './k8s-client';
 
 const K8S_GITOPS_TIMEOUT_MS = 8000;
@@ -9,6 +10,24 @@ export interface FluxCondition {
   reason?: string;
   message?: string;
   lastTransitionTime?: string;
+}
+
+export interface FluxInventoryEntry {
+  id: string;
+  namespace: string;
+  name: string;
+  group: string;
+  kind: string;
+  version: string;
+}
+
+export interface FluxHelmReleaseHistoryEntry {
+  version: number;
+  status: string;
+  chartVersion: string;
+  appVersion?: string;
+  lastDeployed?: string;
+  digest?: string;
 }
 
 export interface FluxGitRepository {
@@ -25,9 +44,11 @@ export interface FluxGitRepository {
   artifactDigest?: string;
   artifactTimestamp?: string;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   age: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxOCIRepository {
@@ -41,9 +62,11 @@ export interface FluxOCIRepository {
   latestDigest: string;
   artifactTimestamp?: string;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   age: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxBucket {
@@ -57,9 +80,11 @@ export interface FluxBucket {
   latestRevision: string;
   artifactTimestamp?: string;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   age: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxHelmRepository {
@@ -71,9 +96,11 @@ export interface FluxHelmRepository {
   interval: string;
   indexRevision: string;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   age: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxKustomization {
@@ -94,9 +121,12 @@ export interface FluxKustomization {
   lastAppliedAt: string;
   lastReconciledAt: string;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   inventoryCount: number;
+  inventory?: FluxInventoryEntry[];
+  conditions?: FluxCondition[];
   age: string;
 }
 
@@ -120,7 +150,11 @@ export interface FluxHelmRelease {
   storageNamespace: string;
   upgradeRetries: number;
   valuesSummary: string;
+  valuesYaml?: string;
+  history?: FluxHelmReleaseHistoryEntry[];
+  conditions?: FluxCondition[];
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
   statusMessage: string;
   age: string;
@@ -138,7 +172,10 @@ export interface FluxImageRepository {
   lastScanTime: string;
   tagsCount: number;
   ready: boolean;
+  reconciling?: boolean;
   suspended: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxImagePolicy {
@@ -153,6 +190,9 @@ export interface FluxImagePolicy {
   policyRule: string;
   latestImage: string;
   ready: boolean;
+  reconciling?: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxImageUpdateAutomation {
@@ -166,11 +206,16 @@ export interface FluxImageUpdateAutomation {
   lastPushedCommit: string;
   suspended: boolean;
   lastRunAt: string;
+  ready?: boolean;
+  reconciling?: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxControllerStatus {
   name: string;
   namespace: string;
+  podName?: string;
   ready: boolean;
   version: string;
   status: string;
@@ -334,21 +379,60 @@ function getHttpCode(err: any): number | undefined {
 
 function parseCondition(statusObj: any): {
   ready: boolean;
+  reconciling: boolean;
   message: string;
   lastTransitionTime?: string;
+  conditions: FluxCondition[];
 } {
-  const conditions: FluxCondition[] = Array.isArray(statusObj?.conditions) ? statusObj.conditions : [];
+  const conditions: FluxCondition[] = Array.isArray(statusObj?.conditions)
+    ? statusObj.conditions.map((c: any) => ({
+        type: String(c.type || 'Condition'),
+        status: String(c.status || 'Unknown'),
+        reason: c.reason,
+        message: c.message,
+        lastTransitionTime: c.lastTransitionTime,
+      }))
+    : [];
   const readyCond = conditions.find((c) => c.type === 'Ready') || conditions[0];
+  const reconciling = conditions.some((c) => c.type === 'Reconciling' && c.status === 'True');
   if (!readyCond) {
     return {
       ready: false,
+      reconciling,
       message: 'Awaiting initial controller reconciliation',
+      conditions,
     };
   }
   return {
     ready: readyCond.status === 'True',
+    reconciling,
     message: readyCond.message || readyCond.reason || (readyCond.status === 'True' ? 'Ready' : 'NotReady'),
     lastTransitionTime: readyCond.lastTransitionTime,
+    conditions,
+  };
+}
+
+function parseFluxInventoryEntry(entry: { id?: string; v?: string }): FluxInventoryEntry | null {
+  const rawId = entry?.id;
+  if (!rawId || typeof rawId !== 'string') return null;
+  const parts = rawId.split('_');
+  if (parts.length < 4) {
+    return {
+      id: rawId,
+      namespace: parts[0] || '',
+      name: parts[1] || rawId,
+      group: '',
+      kind: parts[parts.length - 1] || 'Resource',
+      version: entry?.v || '',
+    };
+  }
+  return {
+    id: rawId,
+    namespace: parts[0] || '',
+    name: parts[1] || '',
+    group: parts.slice(2, -1).join('_'),
+    kind: parts[parts.length - 1] || 'Resource',
+    version: entry?.v || '',
   };
 }
 
@@ -439,6 +523,7 @@ async function detectFluxControllers(
       results.push({
         name: ctrl.key,
         namespace: matchedPod.metadata?.namespace || 'flux-system',
+        podName: matchedPod.metadata?.name || '',
         ready,
         version,
         status: matchedPod.status?.phase || 'Unknown',
@@ -521,9 +606,11 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         artifactDigest: artifact?.digest,
         artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
         age: formatAge(item.metadata?.creationTimestamp),
+        conditions: cond.conditions,
       };
     });
 
@@ -543,9 +630,11 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         latestDigest: shortRevision(artifact?.digest || artifact?.revision),
         artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
         age: formatAge(item.metadata?.creationTimestamp),
+        conditions: cond.conditions,
       };
     });
 
@@ -568,9 +657,11 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         latestRevision: shortRevision(artifact?.revision),
         artifactTimestamp: artifact?.lastUpdateTime || cond.lastTransitionTime,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
         age: formatAge(item.metadata?.creationTimestamp),
+        conditions: cond.conditions,
       };
     });
 
@@ -588,9 +679,11 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         interval: item.spec?.interval || '10m',
         indexRevision: shortRevision(artifact?.revision || artifact?.digest),
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
         age: formatAge(item.metadata?.creationTimestamp),
+        conditions: cond.conditions,
       };
     });
 
@@ -605,6 +698,12 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
           : 'GitRepository';
       const sourceName = srcRef.name || 'unknown';
       const reconciledAt = cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso;
+      const rawEntries = Array.isArray(item.status?.inventory?.entries)
+        ? item.status.inventory.entries
+        : [];
+      const inventory = rawEntries
+        .map((e: any) => parseFluxInventoryEntry(e))
+        .filter((x: FluxInventoryEntry | null): x is FluxInventoryEntry => Boolean(x));
       return {
         id: `${ns}/${name}`,
         name,
@@ -629,11 +728,12 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         lastAppliedAt: reconciledAt,
         lastReconciledAt: reconciledAt,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
-        inventoryCount: Array.isArray(item.status?.inventory?.entries)
-          ? item.status.inventory.entries.length
-          : 0,
+        inventoryCount: rawEntries.length,
+        inventory,
+        conditions: cond.conditions,
         age: formatAge(item.metadata?.creationTimestamp),
       };
     });
@@ -655,6 +755,24 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
       const chartSourceName = srcRef.name || 'unknown';
       const reconciledAt =
         latestHist?.lastDeployed || cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso;
+
+      let valuesYaml: string | undefined;
+      if (item.spec?.values && typeof item.spec.values === 'object' && Object.keys(item.spec.values).length > 0) {
+        try {
+          valuesYaml = dumpYaml(item.spec.values, { noRefs: true, lineWidth: 120 });
+        } catch {
+          valuesYaml = undefined;
+        }
+      }
+
+      const history: FluxHelmReleaseHistoryEntry[] = historyList.slice(0, 10).map((h: any) => ({
+        version: Number(h.version ?? 0),
+        status: String(h.status || 'unknown'),
+        chartVersion: String(h.chartVersion || ''),
+        appVersion: h.appVersion ? String(h.appVersion) : undefined,
+        lastDeployed: h.lastDeployed ? String(h.lastDeployed) : undefined,
+        digest: h.digest ? String(h.digest).slice(0, 16) : undefined,
+      }));
 
       return {
         id: `${ns}/${name}`,
@@ -687,7 +805,11 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         valuesSummary: item.spec?.values
           ? `${Object.keys(item.spec.values).length} custom keys`
           : 'Default chart values',
+        valuesYaml,
+        history,
+        conditions: cond.conditions,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
         statusMessage: cond.message,
         age: formatAge(item.metadata?.creationTimestamp),
@@ -706,13 +828,16 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         namespace: ns,
         image: item.spec?.image || '',
         interval: item.spec?.interval || '5m',
-        scanStatus: cond.ready ? 'OK' : 'Failed',
+        scanStatus: cond.reconciling ? 'Scanning' : cond.ready ? 'OK' : 'Failed',
         lastScannedAt: scanTime,
         scannedTagsCount: tagCount,
         lastScanTime: scanTime,
         tagsCount: tagCount,
         ready: cond.ready,
+        reconciling: cond.reconciling,
         suspended: Boolean(item.spec?.suspend),
+        statusMessage: cond.message,
+        conditions: cond.conditions,
       };
     });
 
@@ -757,6 +882,9 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         policyRule,
         latestImage: latestImg || 'pending',
         ready: cond.ready,
+        reconciling: cond.reconciling,
+        statusMessage: cond.message,
+        conditions: cond.conditions,
       };
     });
 
@@ -775,6 +903,10 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         lastPushedCommit: shortRevision(item.status?.lastPushCommit),
         suspended: Boolean(item.spec?.suspend),
         lastRunAt: item.status?.lastPushTime || cond.lastTransitionTime || nowIso,
+        ready: cond.ready,
+        reconciling: cond.reconciling,
+        statusMessage: cond.message,
+        conditions: cond.conditions,
       };
     });
 
@@ -887,7 +1019,8 @@ async function resolveCustomObjectTarget(
 export async function reconcileFluxResource(
   clusterId: string,
   kind: string,
-  id: string
+  id: string,
+  withSource = false
 ): Promise<boolean> {
   const clients = getClusterApiClients(clusterId);
   const spec = FLUX_CRD_SPECS[kind];
@@ -895,6 +1028,18 @@ export async function reconcileFluxResource(
 
   const target = await resolveCustomObjectTarget(clients.customApi, spec, id);
   if (!target) return false;
+
+  // Optionally reconcile the upstream sourceRef first (equivalent to flux reconcile --with-source)
+  if (withSource && (kind === 'Kustomization' || kind === 'HelmRelease')) {
+    const sourceRef =
+      kind === 'Kustomization'
+        ? target.raw?.spec?.sourceRef
+        : target.raw?.spec?.chart?.spec?.sourceRef || target.raw?.spec?.chartRef;
+    if (sourceRef?.kind && sourceRef?.name && FLUX_CRD_SPECS[sourceRef.kind]) {
+      const sourceNs = sourceRef.namespace || target.namespace;
+      await reconcileFluxResource(clusterId, sourceRef.kind, `${sourceNs}/${sourceRef.name}`, false);
+    }
+  }
 
   try {
     await withTimeout(
@@ -921,6 +1066,38 @@ export async function reconcileFluxResource(
   } catch (err: any) {
     console.warn(`[FluxGitOps] Reconcile failed for ${kind} ${id}:`, err?.message || err);
     return false;
+  }
+}
+
+export async function getFluxResourceYaml(
+  clusterId: string,
+  kind: string,
+  id: string
+): Promise<string | null> {
+  const clients = getClusterApiClients(clusterId);
+  const spec = FLUX_CRD_SPECS[kind];
+  if (!clients || !spec) return null;
+
+  const target = await resolveCustomObjectTarget(clients.customApi, spec, id);
+  if (!target?.raw) return null;
+
+  const cleaned = {
+    ...target.raw,
+    metadata: target.raw.metadata
+      ? {
+          ...target.raw.metadata,
+          managedFields: undefined,
+        }
+      : undefined,
+  };
+  if (cleaned.metadata && 'managedFields' in cleaned.metadata) {
+    delete cleaned.metadata.managedFields;
+  }
+
+  try {
+    return dumpYaml(cleaned, { noRefs: true, lineWidth: 120 });
+  } catch {
+    return null;
   }
 }
 

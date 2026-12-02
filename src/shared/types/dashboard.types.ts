@@ -1108,6 +1108,32 @@ export interface NamespaceCloneResult {
 }
 
 // FluxCD GitOps Architecture Types
+export interface FluxCondition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransitionTime?: string;
+}
+
+export interface FluxInventoryEntry {
+  id: string;
+  namespace: string;
+  name: string;
+  group: string;
+  kind: string;
+  version: string;
+}
+
+export interface FluxHelmReleaseHistoryEntry {
+  version: number;
+  status: string;
+  chartVersion: string;
+  appVersion?: string;
+  lastDeployed?: string;
+  digest?: string;
+}
+
 export interface FluxGitRepository {
   id: string;
   name: string;
@@ -1119,10 +1145,12 @@ export interface FluxGitRepository {
   secretRef?: string;
   interval: string;
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   artifactRevision?: string;
   lastReconciledAt: string;
   suspended: boolean;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxOCIRepository {
@@ -1135,9 +1163,11 @@ export interface FluxOCIRepository {
   secretRef?: string;
   interval: string;
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   lastReconciledAt: string;
   suspended: boolean;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxBucket {
@@ -1150,9 +1180,11 @@ export interface FluxBucket {
   secretRef?: string;
   interval: string;
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   lastReconciledAt: string;
   suspended: boolean;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxHelmRepository {
@@ -1164,9 +1196,11 @@ export interface FluxHelmRepository {
   secretRef?: string;
   interval: string;
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   lastReconciledAt: string;
   suspended: boolean;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxKustomization {
@@ -1180,13 +1214,17 @@ export interface FluxKustomization {
   targetNamespace?: string;
   interval: string;
   retryInterval?: string;
+  dependsOn?: string[];
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   lastAppliedRevision: string;
   lastAttemptedRevision?: string;
   suspended: boolean;
   lastReconciledAt: string;
   inventoryCount?: number;
+  inventory?: FluxInventoryEntry[];
+  conditions?: FluxCondition[];
 }
 
 export interface FluxHelmRelease {
@@ -1200,9 +1238,13 @@ export interface FluxHelmRelease {
   targetNamespace?: string;
   interval: string;
   ready: boolean;
+  reconciling?: boolean;
   statusMessage: string;
   suspended: boolean;
   lastReconciledAt: string;
+  history?: FluxHelmReleaseHistoryEntry[];
+  valuesYaml?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxImageRepository {
@@ -1214,6 +1256,10 @@ export interface FluxImageRepository {
   scanStatus: 'OK' | 'Scanning' | 'Failed';
   lastScannedAt: string;
   scannedTagsCount: number;
+  ready?: boolean;
+  reconciling?: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxImagePolicy {
@@ -1225,6 +1271,10 @@ export interface FluxImagePolicy {
   range: string;
   selectedTag: string;
   lastEvaluatedAt: string;
+  ready?: boolean;
+  reconciling?: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxImageUpdateAutomation {
@@ -1238,11 +1288,16 @@ export interface FluxImageUpdateAutomation {
   lastPushedCommit: string;
   suspended: boolean;
   lastRunAt: string;
+  ready?: boolean;
+  reconciling?: boolean;
+  statusMessage?: string;
+  conditions?: FluxCondition[];
 }
 
 export interface FluxControllerStatus {
   name: string;
   namespace: string;
+  podName?: string;
   ready: boolean;
   version: string;
   status: string;
