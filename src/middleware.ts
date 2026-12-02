@@ -11,13 +11,13 @@ const PUBLIC_API_PATHS = [
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // 1. Skip static assets, Next internal files, and favicon/icon assets
+  // 1. Skip static assets, Next internal files, and favicon/icon assets (never skip /api/ routes)
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/static') ||
     pathname === '/icon.svg' ||
     pathname === '/favicon.ico' ||
-    (pathname.includes('.') && !pathname.endsWith('.html'))
+    (!pathname.startsWith('/api/') && pathname.includes('.') && !pathname.endsWith('.html'))
   ) {
     return NextResponse.next();
   }

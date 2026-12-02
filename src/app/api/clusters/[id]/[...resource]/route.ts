@@ -87,24 +87,14 @@ import {
 } from '@/server/ai-remediation';
 import { AUTH_COOKIE_NAME, verifySessionToken } from '@/server/jwt';
 
-async function extractSession(req: NextRequest): Promise<{ username: string; role: string }> {
+async function extractSession(
+  req: NextRequest
+): Promise<{ username: string; role: string } | null> {
   const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
-  if (token) {
-    const session = await verifySessionToken(token);
-    if (session?.username) {
-      return { username: session.username, role: session.role || 'operator' };
-    }
-  }
-  return { username: 'admin', role: 'admin' };
-}
-
-async function extractUser(req: NextRequest): Promise<string> {
-  const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
-  if (token) {
-    const session = await verifySessionToken(token);
-    if (session?.username) return session.username;
-  }
-  return 'admin';
+  if (!token) return null;
+  const session = await verifySessionToken(token);
+  if (!session?.username) return null;
+  return { username: session.username, role: session.role || 'operator' };
 }
 
 function extractClientMeta(req: NextRequest): { ip: string; device: string; userAgent: string } {
@@ -525,7 +515,11 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const url = new URL(req.url);
     const namespace = url.searchParams.get('namespace') || body.namespace || 'default';
-    const user = await extractUser(req);
+    const session = await extractSession(req);
+    if (!session) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const user = session.username;
 
     const segment0 = resource[0]?.toLowerCase();
 
@@ -545,7 +539,6 @@ export async function POST(
       }
 
       if (sub1 === 'remediate' && sub2 === 'execute') {
-        const session = await extractSession(req);
         if (session.role === 'viewer') {
           return NextResponse.json(
             { success: false, error: 'Viewers are not permitted to execute remediations.' },
@@ -940,7 +933,11 @@ export async function PUT(
     const body = await req.json().catch(() => ({}));
     const url = new URL(req.url);
     const namespace = url.searchParams.get('namespace') || body.namespace || 'default';
-    const user = await extractUser(req);
+    const session = await extractSession(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const user = session.username;
 
     // Update Resource YAML: /resources/[type]/[name]/yaml
     if (resource[0] === 'resources' && resource.length >= 4 && resource[3] === 'yaml') {
@@ -976,7 +973,11 @@ export async function DELETE(
 ) {
   try {
     const { id: clusterId, resource } = await props.params;
-    const user = await extractUser(req);
+    const session = await extractSession(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const user = session.username;
     const url = new URL(req.url);
     const namespace = url.searchParams.get('namespace') || 'default';
 
