@@ -57,7 +57,6 @@ import KeyboardArrowRightRoundedIcon from '@mui/icons-material/KeyboardArrowRigh
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import CodeIcon from '@mui/icons-material/Code';
-import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import ViewStreamRoundedIcon from '@mui/icons-material/ViewStreamRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
@@ -76,7 +75,6 @@ import { GitOpsApp, K8sEvent, K8sPod } from '../types/dashboard.types';
 import { MONO_FONT_FAMILY } from '../theme/theme';
 import { FluxInspectorDrawer, FluxInspectTarget, FluxResourceKind } from './FluxInspectorDrawer';
 import { FluxImageAutomationCard } from './FluxImageAutomationCard';
-import { FluxDependencyGraph } from './FluxDependencyGraph';
 import { DeployGitOpsAppDialog } from './DeployGitOpsAppDialog';
 
 export interface GitOpsDashboardProps {
@@ -101,7 +99,7 @@ export type GitOpsActiveTab =
   | 'imageautomation'
   | 'history';
 
-type OverviewSubView = 'stream' | 'dag' | 'imageloops';
+type OverviewSubView = 'stream' | 'imageloops';
 type TriageStatusFilter = 'all' | 'failing' | 'reconciling' | 'suspended';
 
 function isKommanderNs(ns: string): boolean {
@@ -887,7 +885,7 @@ export default function GitOpsDashboard({
           )}
 
           {/* ======================================================== */}
-          {/* TAB 0: OVERVIEW STUDIO (STREAM / DEPENDENCY DAG / IMAGE LOOPS) */}
+          {/* TAB 0: OVERVIEW STUDIO (STREAM / IMAGE LOOPS) */}
           {/* ======================================================== */}
           {activeTab === 'overview' && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -905,10 +903,6 @@ export default function GitOpsDashboard({
                     <ViewStreamRoundedIcon sx={{ fontSize: 16 }} />
                     Delivery Stream
                   </ToggleButton>
-                  <ToggleButton value="dag" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.5 }}>
-                    <AccountTreeRoundedIcon sx={{ fontSize: 16 }} />
-                    Dependency DAG
-                  </ToggleButton>
                   <ToggleButton value="imageloops" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.5 }}>
                     <AutorenewRoundedIcon sx={{ fontSize: 16 }} />
                     Image Loops ({fluxState?.imageUpdateAutomations.length || 0})
@@ -920,16 +914,7 @@ export default function GitOpsDashboard({
                 </Typography>
               </Box>
 
-              {overviewSubView === 'dag' ? (
-                <FluxDependencyGraph
-                  fluxState={fluxState}
-                  selectedNamespace={fluxNamespace}
-                  hideSystemNamespaces={hideKommander}
-                  pods={pods}
-                  selectedNodeId={selectedInspectorKey}
-                  onSelectNode={(target) => setInspectedTarget(target)}
-                />
-              ) : overviewSubView === 'imageloops' ? (
+              {overviewSubView === 'imageloops' ? (
                 fluxState && (fluxState.imageUpdateAutomations || []).length > 0 ? (
                   <FluxImageAutomationCard
                     fluxState={fluxState}
