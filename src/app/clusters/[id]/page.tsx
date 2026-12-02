@@ -215,6 +215,7 @@ export default function ClusterDetailPage() {
 
   // Left Navigation Sidebar visibility toggle (can collapse to use Omnibar ⌘K)
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(true);
+  const [tableDensity, setTableDensity] = useState<'comfortable' | 'compact'>('comfortable');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -223,8 +224,23 @@ export default function ClusterDetailPage() {
         if (saved !== null) {
           setSidebarVisible(JSON.parse(saved));
         }
+        const savedDensity = localStorage.getItem('nextkube-table-density');
+        if (savedDensity === 'compact' || savedDensity === 'comfortable') {
+          setTableDensity(savedDensity);
+        }
       } catch {
         // use default
+      }
+    }
+  }, []);
+
+  const handleSetTableDensity = useCallback((density: 'comfortable' | 'compact') => {
+    setTableDensity(density);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('nextkube-table-density', density);
+      } catch {
+        // ignore
       }
     }
   }, []);
@@ -2864,6 +2880,83 @@ spec:
             />
           ))}
 
+          {healthData && (
+            <Tooltip title={`Cluster Health Score: ${healthData.score}% (${healthData.anomalies.length} anomalies) — Click to run NextKube AI Cluster Diagnosis`}>
+              <Chip
+                size="small"
+                onClick={() =>
+                  setDiagnosticTarget({
+                    type: 'cluster',
+                    name: clusterMeta?.name || effectiveClusterId,
+                    namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
+                  })
+                }
+                icon={
+                  <Box
+                    component="span"
+                    sx={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      ml: '8px !important',
+                      bgcolor:
+                        healthData.score >= 85
+                          ? '#22c55e'
+                          : healthData.score >= 60
+                            ? '#f59e0b'
+                            : '#ef4444',
+                      animation: 'nextkubePulseDot 2.4s ease-in-out infinite',
+                    }}
+                  />
+                }
+                label={`Health ${healthData.score}%`}
+                sx={{
+                  height: 30,
+                  cursor: 'pointer',
+                  fontFamily: MONO_FONT_FAMILY,
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  display: { xs: 'none', md: 'inline-flex' },
+                  bgcolor:
+                    healthData.score >= 85
+                      ? isDark
+                        ? 'rgba(34, 197, 94, 0.12)'
+                        : 'rgba(22, 163, 74, 0.08)'
+                      : healthData.score >= 60
+                        ? isDark
+                          ? 'rgba(245, 158, 11, 0.12)'
+                          : 'rgba(217, 119, 6, 0.08)'
+                        : isDark
+                          ? 'rgba(239, 68, 68, 0.14)'
+                          : 'rgba(220, 38, 38, 0.09)',
+                  border: '1px solid',
+                  borderColor:
+                    healthData.score >= 85
+                      ? 'rgba(34, 197, 94, 0.3)'
+                      : healthData.score >= 60
+                        ? 'rgba(245, 158, 11, 0.3)'
+                        : 'rgba(239, 68, 68, 0.35)',
+                  color:
+                    healthData.score >= 85
+                      ? isDark
+                        ? '#4ade80'
+                        : '#15803d'
+                      : healthData.score >= 60
+                        ? isDark
+                          ? '#fbbf24'
+                          : '#b45309'
+                        : isDark
+                          ? '#f87171'
+                          : '#b91c1c',
+                  '&:hover': {
+                    filter: 'brightness(1.08)',
+                  },
+                }}
+              />
+            </Tooltip>
+          )}
+
           <Tooltip
             title={
               kubectlShellOpen && !kubectlShellMinimized
@@ -3318,9 +3411,68 @@ spec:
                 )}
               </Box>
 
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>
-                {getActiveTabFilteredResources().length} resources
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Box
+                  role="group"
+                  aria-label="Table row density"
+                  sx={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    p: 0.25,
+                    borderRadius: 1.5,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    bgcolor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <Button
+                    size="small"
+                    onClick={() => handleSetTableDensity('comfortable')}
+                    sx={{
+                      minWidth: 'auto',
+                      px: 1,
+                      py: 0.2,
+                      height: 22,
+                      fontSize: '0.72rem',
+                      fontWeight: tableDensity === 'comfortable' ? 700 : 500,
+                      borderRadius: 1.1,
+                      textTransform: 'none',
+                      bgcolor: tableDensity === 'comfortable'
+                        ? (isDark ? 'rgba(59, 130, 246, 0.2)' : '#ffffff')
+                        : 'transparent',
+                      color: tableDensity === 'comfortable' ? 'primary.main' : 'text.secondary',
+                      boxShadow: tableDensity === 'comfortable' && !isDark ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
+                    }}
+                  >
+                    Cozy
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => handleSetTableDensity('compact')}
+                    sx={{
+                      minWidth: 'auto',
+                      px: 1,
+                      py: 0.2,
+                      height: 22,
+                      fontSize: '0.72rem',
+                      fontWeight: tableDensity === 'compact' ? 700 : 500,
+                      borderRadius: 1.1,
+                      textTransform: 'none',
+                      bgcolor: tableDensity === 'compact'
+                        ? (isDark ? 'rgba(59, 130, 246, 0.2)' : '#ffffff')
+                        : 'transparent',
+                      color: tableDensity === 'compact' ? 'primary.main' : 'text.secondary',
+                      boxShadow: tableDensity === 'compact' && !isDark ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
+                    }}
+                  >
+                    Compact
+                  </Button>
+                </Box>
+
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>
+                  {getActiveTabFilteredResources().length} resources
+                </Typography>
+              </Box>
             </Box>
           )}
 
@@ -3384,7 +3536,28 @@ spec:
                 bgcolor: activeTab === 0 ? 'transparent' : 'background.paper',
               }}
             >
-              <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
+              <Box
+                key={activeTab}
+                sx={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflowY: 'auto',
+                  animation: 'nextkubeFadeSlideUp 180ms var(--ease-out)',
+                  ...(tableDensity === 'compact'
+                    ? {
+                        '& .MuiTableCell-root': {
+                          py: 0.55,
+                          px: 1.25,
+                          fontSize: '0.775rem',
+                        },
+                        '& .MuiTableCell-head': {
+                          py: 0.75,
+                          px: 1.25,
+                        },
+                      }
+                    : {}),
+                }}
+              >
               {/* TAB 0: OVERVIEW */}
               {activeTab === 0 && (
                 <ClusterOverviewObservability
@@ -3405,6 +3578,17 @@ spec:
                   onOpenConsole={handleToggleConsole}
                   onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
                   onRefresh={handleRefreshAll}
+                  onApplyYaml={() => {
+                    setCreateDialogOpen(true);
+                    setTopWindow('yamlCreate');
+                  }}
+                  onAskAiCluster={() =>
+                    setDiagnosticTarget({
+                      type: 'cluster',
+                      name: clusterMeta?.name || effectiveClusterId,
+                      namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
+                    })
+                  }
                 />
               )}
 

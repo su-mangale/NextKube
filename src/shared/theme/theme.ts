@@ -317,6 +317,7 @@ export const getTheme = (mode: 'light' | 'dark') => {
           root: {
             fontWeight: 500,
             borderRadius: 6,
+            transition: 'background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms cubic-bezier(0.16, 1, 0.3, 1)',
           },
         },
       },
@@ -326,6 +327,7 @@ export const getTheme = (mode: 'light' | 'dark') => {
             borderBottom: `1px solid ${t.border}`,
             padding: '10px 14px',
             fontSize: '0.8125rem',
+            transition: 'padding 160ms cubic-bezier(0.16, 1, 0.3, 1)',
           },
           head: {
             fontWeight: 600,
@@ -339,10 +341,75 @@ export const getTheme = (mode: 'light' | 'dark') => {
       MuiTableRow: {
         styleOverrides: {
           root: {
+            transition: 'background-color 140ms cubic-bezier(0.16, 1, 0.3, 1)',
             '&.MuiTableRow-hover:hover': {
               backgroundColor:
-                mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.025)',
+                mode === 'dark' ? 'rgba(255, 255, 255, 0.035)' : 'rgba(15, 23, 42, 0.028)',
             },
+          },
+        },
+      },
+      MuiTabs: {
+        styleOverrides: {
+          indicator: {
+            transition: 'all 200ms cubic-bezier(0.32, 0.72, 0, 1)',
+            borderRadius: 2,
+          },
+        },
+      },
+      MuiTab: {
+        styleOverrides: {
+          root: {
+            textTransform: 'none',
+            fontWeight: 500,
+            transition: 'color 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms cubic-bezier(0.16, 1, 0.3, 1)',
+          },
+        },
+      },
+      MuiMenu: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: mode === 'dark' ? 'rgba(16, 20, 29, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(12px)',
+            border: `1px solid ${t.borderStrong}`,
+            borderRadius: 10,
+            boxShadow:
+              mode === 'dark'
+                ? '0 16px 40px rgba(0, 0, 0, 0.6)'
+                : '0 16px 36px rgba(15, 23, 42, 0.12)',
+          },
+        },
+      },
+      MuiTooltip: {
+        styleOverrides: {
+          tooltip: {
+            backgroundColor: mode === 'dark' ? 'rgba(17, 24, 39, 0.95)' : 'rgba(15, 23, 42, 0.92)',
+            backdropFilter: 'blur(8px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: 7,
+            fontSize: '0.75rem',
+            fontWeight: 500,
+            padding: '5px 10px',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+          },
+        },
+      },
+      MuiLinearProgress: {
+        styleOverrides: {
+          root: {
+            borderRadius: 999,
+            overflow: 'hidden',
+          },
+          bar: {
+            borderRadius: 999,
+            transition: 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+          },
+        },
+      },
+      MuiSwitch: {
+        styleOverrides: {
+          thumb: {
+            transition: 'transform 160ms cubic-bezier(0.32, 0.72, 0, 1)',
           },
         },
       },
@@ -351,6 +418,7 @@ export const getTheme = (mode: 'light' | 'dark') => {
           paper: {
             backgroundColor: t.surface,
             border: `1px solid ${t.borderStrong}`,
+            animation: 'nextkubePanelScaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1)',
             boxShadow:
               mode === 'dark'
                 ? 'inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 60px rgba(0, 0, 0, 0.7)'
