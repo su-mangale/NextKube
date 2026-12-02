@@ -5,8 +5,14 @@ import {
   Box,
   Typography,
   Collapse,
+  Tooltip,
+  IconButton,
+  InputBase,
   useTheme,
 } from '@mui/material';
+import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
 import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import RocketLaunchRoundedIcon from '@mui/icons-material/RocketLaunchRounded';
@@ -82,12 +88,15 @@ export function ClusterSidebarNav({
   onOpenConfigDrift: _onOpenConfigDrift,
   onOpenDiff: _onOpenDiff,
   onOpenSecurityPosture,
-  resourceCounts: _resourceCounts = {},
+  resourceCounts = {},
   shortcutSettingsKey = 'Alt+,',
   activePortForwardsCount = 0,
 }: ClusterSidebarNavProps & { onOpenConfigDrift?: () => void }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [navFilter, setNavFilter] = useState('');
 
   // State for collapsible groups with localStorage persistence
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -98,7 +107,7 @@ export function ClusterSidebarNav({
     gitops: true,
   });
 
-  // Load saved group collapse state
+  // Load saved group collapse state & rail collapse state
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -107,11 +116,29 @@ export function ClusterSidebarNav({
           const parsed = JSON.parse(saved);
           setExpandedGroups((prev) => ({ ...prev, ...parsed }));
         }
+        const savedCollapsed = localStorage.getItem('nextkube-sidebar-collapsed');
+        if (savedCollapsed === 'true') {
+          setCollapsed(true);
+        }
       } catch {
         // Fall back to default state
       }
     }
   }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('nextkube-sidebar-collapsed', String(next));
+        } catch {
+          // ignore storage error
+        }
+      }
+      return next;
+    });
+  };
 
   const toggleGroup = (groupId: string) => {
     setExpandedGroups((prev) => {
@@ -235,9 +262,21 @@ export function ClusterSidebarNav({
     [activePortForwardsCount]
   );
 
+  const filteredGroups = useMemo(() => {
+    const q = navFilter.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => item.label.toLowerCase().includes(q)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [groups, navFilter]);
+
   const renderNavItem = (item: NavItemDef, isChild = false, customAccent?: string) => {
     const isSelected = activeTab === item.tabIndex;
     const accent = customAccent || (isDark ? '#60a5fa' : '#2563eb');
+    const liveCount = !item.badge ? resourceCounts[item.tabIndex] : undefined;
 
     const handleClick = () => {
       if (item.onClick) {
@@ -247,12 +286,13 @@ export function ClusterSidebarNav({
       }
     };
 
-    return (
+    const navButton = (
       <Box
         key={item.tabIndex}
         onClick={handleClick}
         role="button"
         tabIndex={0}
+        aria-label={collapsed ? item.label : undefined}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -262,10 +302,10 @@ export function ClusterSidebarNav({
         sx={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          px: 1.25,
+          justifyContent: collapsed ? 'center' : 'space-between',
+          px: collapsed ? 0.75 : 1.25,
           py: 0.62,
-          mx: isChild ? 0.5 : 1,
+          mx: collapsed ? 0.75 : isChild ? 0.5 : 1,
           my: 0.15,
           borderRadius: 1.75,
           cursor: 'pointer',
@@ -330,7 +370,16 @@ export function ClusterSidebarNav({
           />
         )}
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0, flexGrow: 1 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'flex-start',
+            gap: collapsed ? 0 : 1.15,
+            minWidth: 0,
+            flexGrow: collapsed ? 0 : 1,
+          }}
+        >
           <Box
             sx={{
               display: 'flex',
@@ -343,22 +392,24 @@ export function ClusterSidebarNav({
           >
             {item.icon}
           </Box>
-          <Typography
-            variant="body2"
-            sx={{
-              fontSize: '0.8125rem',
-              fontWeight: isSelected ? 600 : 450,
-              letterSpacing: '-0.01em',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {item.label}
-          </Typography>
+          {!collapsed && (
+            <Typography
+              variant="body2"
+              sx={{
+                fontSize: '0.8125rem',
+                fontWeight: isSelected ? 600 : 450,
+                letterSpacing: '-0.01em',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {item.label}
+            </Typography>
+          )}
         </Box>
 
-        {item.badge && (
+        {!collapsed && item.badge && (
           <Box
             sx={{
               display: 'flex',
@@ -381,7 +432,7 @@ export function ClusterSidebarNav({
             />
             <Typography
               sx={{
-                fontSize: '0.65rem',
+                fontSize: '0.7rem',
                 fontWeight: 600,
                 color: isDark ? '#34d399' : '#047857',
                 fontFamily: MONO_FONT_FAMILY,
@@ -393,8 +444,56 @@ export function ClusterSidebarNav({
             </Typography>
           </Box>
         )}
+
+        {!collapsed && typeof liveCount === 'number' && liveCount > 0 && (
+          <Typography
+            component="span"
+            sx={{
+              px: 0.65,
+              py: 0.1,
+              borderRadius: 1,
+              fontSize: '0.7rem',
+              fontWeight: 600,
+              fontFamily: MONO_FONT_FAMILY,
+              fontVariantNumeric: 'tabular-nums',
+              lineHeight: 1.25,
+              bgcolor: isSelected
+                ? isDark
+                  ? 'rgba(96, 165, 250, 0.2)'
+                  : 'rgba(37, 99, 235, 0.14)'
+                : isDark
+                  ? 'rgba(255, 255, 255, 0.06)'
+                  : 'rgba(15, 23, 42, 0.06)',
+              color: isSelected
+                ? isDark
+                  ? '#93c5fd'
+                  : '#1d4ed8'
+                : isDark
+                  ? '#94a3b8'
+                  : '#475569',
+            }}
+          >
+            {liveCount > 999 ? '999+' : liveCount}
+          </Typography>
+        )}
       </Box>
     );
+
+    if (collapsed) {
+      const tooltipLabel =
+        typeof liveCount === 'number' && liveCount > 0
+          ? `${item.label} (${liveCount})`
+          : item.badge
+            ? `${item.label} (${item.badge})`
+            : item.label;
+      return (
+        <Tooltip key={item.tabIndex} title={tooltipLabel} placement="right" arrow>
+          {navButton}
+        </Tooltip>
+      );
+    }
+
+    return navButton;
   };
 
   return (
@@ -402,9 +501,9 @@ export function ClusterSidebarNav({
       component="nav"
       aria-label="Cluster navigation"
       sx={{
-        width: 242,
-        minWidth: 242,
-        maxWidth: 242,
+        width: collapsed ? 64 : 246,
+        minWidth: collapsed ? 64 : 246,
+        maxWidth: collapsed ? 64 : 246,
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
@@ -412,21 +511,109 @@ export function ClusterSidebarNav({
         bgcolor: isDark ? '#0d1017' : '#f9fafc',
         overflow: 'hidden',
         userSelect: 'none',
+        transition: 'width 200ms cubic-bezier(0.32, 0.72, 0, 1), min-width 200ms cubic-bezier(0.32, 0.72, 0, 1), max-width 200ms cubic-bezier(0.32, 0.72, 0, 1)',
       }}
     >
+      {/* Sidebar Header: Quick Filter + Collapse Rail Toggle */}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: collapsed ? 'center' : 'space-between',
+          gap: 0.75,
+          px: collapsed ? 0.75 : 1.25,
+          pt: 1,
+          pb: 0.5,
+        }}
+      >
+        {!collapsed && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.6,
+              flexGrow: 1,
+              minWidth: 0,
+              px: 1,
+              py: 0.35,
+              borderRadius: 1.5,
+              bgcolor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.04)',
+              border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.09)'}`,
+              transition: `border-color 140ms ${EASE_OUT}, background-color 140ms ${EASE_OUT}`,
+              '&:focus-within': {
+                borderColor: isDark ? 'rgba(96, 165, 250, 0.45)' : 'rgba(37, 99, 235, 0.45)',
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#ffffff',
+              },
+            }}
+          >
+            <SearchRoundedIcon sx={{ fontSize: 15, color: isDark ? '#64748b' : '#94a3b8', flexShrink: 0 }} />
+            <InputBase
+              value={navFilter}
+              onChange={(e) => setNavFilter(e.target.value)}
+              placeholder="Filter nav..."
+              inputProps={{ 'aria-label': 'Filter navigation resources' }}
+              sx={{
+                fontSize: '0.78rem',
+                color: isDark ? '#e2e8f0' : '#0f172a',
+                width: '100%',
+                '& input': { p: 0 },
+              }}
+            />
+            {navFilter && (
+              <IconButton
+                size="small"
+                onClick={() => setNavFilter('')}
+                aria-label="Clear navigation filter"
+                sx={{ p: 0.2, color: isDark ? '#94a3b8' : '#64748b' }}
+              >
+                <CloseRoundedIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            )}
+          </Box>
+        )}
+
+        <Tooltip title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} placement="right" arrow>
+          <IconButton
+            size="small"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+            sx={{
+              width: 28,
+              height: 28,
+              borderRadius: 1.5,
+              border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.09)'}`,
+              bgcolor: isDark ? 'rgba(255, 255, 255, 0.03)' : '#ffffff',
+              color: isDark ? '#94a3b8' : '#475569',
+              '&:hover': {
+                bgcolor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)',
+                color: isDark ? '#eef1f6' : '#0f172a',
+              },
+            }}
+          >
+            <ViewSidebarRoundedIcon
+              sx={{
+                fontSize: 15,
+                transform: collapsed ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: `transform 180ms ${EASE_OUT}`,
+              }}
+            />
+          </IconButton>
+        </Tooltip>
+      </Box>
+
       {/* Scrollable Navigation Items */}
       <Box
         sx={{
           flexGrow: 1,
           overflowY: 'auto',
           overflowX: 'hidden',
-          py: 1,
+          py: 0.5,
           scrollbarWidth: 'thin',
           scrollbarColor: isDark ? 'rgba(142, 152, 171, 0.2) transparent' : 'rgba(100, 116, 139, 0.2) transparent',
         }}
       >
         {/* Top Platform Level Section */}
-        <Box sx={{ px: 0.5, pt: 0.25, pb: 0.25 }}>
+        <Box sx={{ px: collapsed ? 0 : 0.5, pt: 0.25, pb: 0.25 }}>
           {renderNavItem({
             tabIndex: 0,
             label: 'Overview',
@@ -442,15 +629,23 @@ export function ClusterSidebarNav({
         <Box
           sx={{
             my: 1,
-            mx: 1.5,
+            mx: collapsed ? 1.25 : 1.5,
             height: '1px',
             bgcolor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.07)',
           }}
         />
 
         {/* Categorized Collapsible Resource Groups */}
-        {groups.map((group) => {
-          const isExpanded = Boolean(expandedGroups[group.id]);
+        {filteredGroups.map((group) => {
+          const isExpanded = Boolean(navFilter.trim()) || Boolean(expandedGroups[group.id]);
+
+          if (collapsed) {
+            return (
+              <Box key={group.id} sx={{ mb: 0.75 }}>
+                {group.items.map((item) => renderNavItem(item, true))}
+              </Box>
+            );
+          }
 
           return (
             <Box key={group.id} sx={{ mb: 0.5 }}>
@@ -526,26 +721,28 @@ export function ClusterSidebarNav({
         <Box
           sx={{
             my: 1,
-            mx: 1.5,
+            mx: collapsed ? 1.25 : 1.5,
             height: '1px',
             bgcolor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.07)',
           }}
         />
 
         {/* Platform & Tools Section */}
-        <Box sx={{ mb: 0.5, px: 0.5 }}>
-          <Box sx={{ px: 1.5, py: 0.4, mb: 0.15 }}>
-            <Typography
-              sx={{
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                letterSpacing: '0.01em',
-                color: isDark ? '#6b7280' : '#64748b',
-              }}
-            >
-              Platform & Tools
-            </Typography>
-          </Box>
+        <Box sx={{ mb: 0.5, px: collapsed ? 0 : 0.5 }}>
+          {!collapsed && (
+            <Box sx={{ px: 1.5, py: 0.4, mb: 0.15 }}>
+              <Typography
+                sx={{
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  letterSpacing: '0.01em',
+                  color: isDark ? '#6b7280' : '#64748b',
+                }}
+              >
+                Platform & Tools
+              </Typography>
+            </Box>
+          )}
 
           {renderNavItem({
             tabIndex: 25,
@@ -573,97 +770,102 @@ export function ClusterSidebarNav({
       {/* Pinned Bottom Footer: Settings */}
       <Box
         sx={{
-          p: 1.15,
+          p: collapsed ? 0.75 : 1.15,
           borderTop: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)'}`,
           bgcolor: isDark ? '#0b0e14' : '#f4f6f9',
         }}
       >
-        <Box
-          onClick={() => {
-            if (onOpenSettings) onOpenSettings();
-            else onSelectTab(27);
-          }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
+        <Tooltip title={collapsed ? `Settings (${shortcutSettingsKey})` : ''} placement="right" arrow disableHoverListener={!collapsed}>
+          <Box
+            onClick={() => {
               if (onOpenSettings) onOpenSettings();
               else onSelectTab(27);
-            }
-          }}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            px: 1.25,
-            py: 0.72,
-            borderRadius: 1.75,
-            cursor: 'pointer',
-            transition: `background-color 120ms ${EASE_OUT}, border-color 120ms ${EASE_OUT}, color 120ms ${EASE_OUT}`,
-            bgcolor: activeTab === 27
-              ? isDark
-                ? 'rgba(59, 130, 246, 0.14)'
-                : 'rgba(37, 99, 235, 0.09)'
-              : isDark
-                ? 'rgba(255, 255, 255, 0.025)'
-                : '#ffffff',
-            border: '1px solid',
-            borderColor: activeTab === 27
-              ? isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(37, 99, 235, 0.25)'
-              : 'divider',
-            boxShadow: isDark ? 'inset 0 1px 0 rgba(255, 255, 255, 0.04)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
-            color: activeTab === 27
-              ? isDark ? '#eef1f6' : '#0f172a'
-              : isDark ? 'rgba(238, 241, 246, 0.82)' : '#334155',
-            '@media (hover: hover) and (pointer: fine)': {
-              '&:hover': {
-                bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.18)',
-                color: isDark ? '#eef1f6' : '#0f172a',
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label="Settings"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (onOpenSettings) onOpenSettings();
+                else onSelectTab(27);
+              }
+            }}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: collapsed ? 'center' : 'space-between',
+              px: collapsed ? 0.75 : 1.25,
+              py: 0.72,
+              borderRadius: 1.75,
+              cursor: 'pointer',
+              transition: `background-color 120ms ${EASE_OUT}, border-color 120ms ${EASE_OUT}, color 120ms ${EASE_OUT}`,
+              bgcolor: activeTab === 27
+                ? isDark
+                  ? 'rgba(59, 130, 246, 0.14)'
+                  : 'rgba(37, 99, 235, 0.09)'
+                : isDark
+                  ? 'rgba(255, 255, 255, 0.025)'
+                  : '#ffffff',
+              border: '1px solid',
+              borderColor: activeTab === 27
+                ? isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(37, 99, 235, 0.25)'
+                : 'divider',
+              boxShadow: isDark ? 'inset 0 1px 0 rgba(255, 255, 255, 0.04)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
+              color: activeTab === 27
+                ? isDark ? '#eef1f6' : '#0f172a'
+                : isDark ? 'rgba(238, 241, 246, 0.82)' : '#334155',
+              '@media (hover: hover) and (pointer: fine)': {
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.18)',
+                  color: isDark ? '#eef1f6' : '#0f172a',
+                },
               },
-            },
-          }}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15 }}>
-            <SettingsRoundedIcon
-              sx={{
-                fontSize: 17,
-                color: activeTab === 27 ? 'primary.main' : 'text.secondary',
-              }}
-            />
-            <Typography
-              variant="body2"
-              sx={{
-                fontSize: '0.8125rem',
-                fontWeight: activeTab === 27 ? 600 : 500,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              Settings
-            </Typography>
-          </Box>
-
-          {shortcutSettingsKey && (
-            <Box
-              component="kbd"
-              sx={{
-                px: 0.7,
-                py: 0.18,
-                borderRadius: 1,
-                bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#f4f6f9',
-                border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.1)'}`,
-                fontSize: '0.64rem',
-                fontFamily: MONO_FONT_FAMILY,
-                fontWeight: 500,
-                color: 'text.secondary',
-                lineHeight: 1.25,
-              }}
-            >
-              {shortcutSettingsKey}
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: collapsed ? 0 : 1.15 }}>
+              <SettingsRoundedIcon
+                sx={{
+                  fontSize: 17,
+                  color: activeTab === 27 ? 'primary.main' : 'text.secondary',
+                }}
+              />
+              {!collapsed && (
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontSize: '0.8125rem',
+                    fontWeight: activeTab === 27 ? 600 : 500,
+                    letterSpacing: '-0.01em',
+                  }}
+                >
+                  Settings
+                </Typography>
+              )}
             </Box>
-          )}
-        </Box>
+
+            {!collapsed && shortcutSettingsKey && (
+              <Box
+                component="kbd"
+                sx={{
+                  px: 0.7,
+                  py: 0.18,
+                  borderRadius: 1,
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#f4f6f9',
+                  border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.1)'}`,
+                  fontSize: '0.7rem',
+                  fontFamily: MONO_FONT_FAMILY,
+                  fontWeight: 500,
+                  color: 'text.secondary',
+                  lineHeight: 1.25,
+                }}
+              >
+                {shortcutSettingsKey}
+              </Box>
+            )}
+          </Box>
+        </Tooltip>
       </Box>
     </Box>
   );
