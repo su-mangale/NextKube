@@ -80,7 +80,23 @@ import {
   diagnoseGenericResourceWithAi,
   chatWithAiDiagnostics,
 } from '@/server/ai-diagnostics';
+import {
+  previewAiRemediation,
+  executeAiRemediation,
+  verifyAiRemediation,
+} from '@/server/ai-remediation';
 import { AUTH_COOKIE_NAME, verifySessionToken } from '@/server/jwt';
+
+async function extractSession(req: NextRequest): Promise<{ username: string; role: string }> {
+  const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
+  if (token) {
+    const session = await verifySessionToken(token);
+    if (session?.username) {
+      return { username: session.username, role: session.role || 'operator' };
+    }
+  }
+  return { username: 'admin', role: 'admin' };
+}
 
 async function extractUser(req: NextRequest): Promise<string> {
   const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
@@ -513,10 +529,48 @@ export async function POST(
 
     const segment0 = resource[0]?.toLowerCase();
 
-    // 0. Read-only AI SRE follow-up chat: /diagnose/chat
-    if (segment0 === 'diagnose' && resource[1]?.toLowerCase() === 'chat') {
-      const result = await chatWithAiDiagnostics(clusterId, body);
-      return NextResponse.json(result, { status: result.success ? 200 : 400 });
+    // 0. AI SRE Chat & Human-Validated Remediations: /diagnose/...
+    if (segment0 === 'diagnose') {
+      const sub1 = resource[1]?.toLowerCase();
+      const sub2 = resource[2]?.toLowerCase();
+
+      if (sub1 === 'chat') {
+        const result = await chatWithAiDiagnostics(clusterId, body);
+        return NextResponse.json(result, { status: result.success ? 200 : 400 });
+      }
+
+      if (sub1 === 'remediate' && sub2 === 'preview') {
+        const preview = await previewAiRemediation(clusterId, body?.option || body);
+        return NextResponse.json(preview, { status: preview.success ? 200 : 400 });
+      }
+
+      if (sub1 === 'remediate' && sub2 === 'execute') {
+        const session = await extractSession(req);
+        if (session.role === 'viewer') {
+          return NextResponse.json(
+            { success: false, error: 'Viewers are not permitted to execute remediations.' },
+            { status: 403 }
+          );
+        }
+        const option = body?.option || body;
+        const execRes = await executeAiRemediation(clusterId, option);
+        await logAudit(req, session.username, {
+          clusterId,
+          action: 'AI_REMEDIATION_EXECUTE',
+          resourceType: execRes.target.kind || 'Resource',
+          resourceName: execRes.target.name || 'unknown',
+          namespace: execRes.target.namespace || 'default',
+          details: `${option?.title || option?.actionType}: ${execRes.message}`,
+          status: execRes.success ? 'SUCCESS' : 'FAILED',
+          errorMessage: execRes.error,
+        });
+        return NextResponse.json(execRes, { status: execRes.success ? 200 : 400 });
+      }
+
+      if (sub1 === 'remediate' && sub2 === 'verify') {
+        const verifyRes = await verifyAiRemediation(clusterId, body?.target || body);
+        return NextResponse.json(verifyRes);
+      }
     }
 
     // 1. Pod restart: /pods/[name]/restart

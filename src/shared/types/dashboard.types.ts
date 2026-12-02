@@ -795,7 +795,7 @@ export interface ClusterTopology {
 // ==========================================
 
 // ==========================================
-// AI Diagnostics & Root-Cause Analysis (Strictly Read-Only)
+// AI Diagnostics, SRE Chat & Validated Remediations
 // ==========================================
 
 export type AiProviderType = 'openai' | 'anthropic' | 'gemini' | 'openai-compatible';
@@ -807,9 +807,78 @@ export interface AiProviderModelInfo {
   inputTokenLimit?: number;
 }
 
+export type AiRemediationActionType =
+  | 'patch-yaml'
+  | 'rollout-restart'
+  | 'rollback-revision'
+  | 'scale-replicas'
+  | 'delete-pod'
+  | 'reconcile-flux';
+
+export interface AiRemediationOption {
+  id: string;
+  title: string;
+  description: string;
+  risk: 'low' | 'medium' | 'high';
+  actionType: AiRemediationActionType;
+  target: {
+    kind: string;
+    name: string;
+    namespace?: string;
+  };
+  patchYaml?: string;
+  replicas?: number;
+  revision?: number;
+  fluxKind?: string;
+  commandPreview?: string;
+}
+
+export interface AiRemediationDiffLine {
+  type: 'same' | 'add' | 'remove';
+  text: string;
+}
+
+export interface AiRemediationPreviewResult {
+  success: boolean;
+  dryRunPassed: boolean;
+  dryRunMessage: string;
+  gitOpsManaged: boolean;
+  gitOpsOwner?: string;
+  liveYaml?: string;
+  proposedYaml?: string;
+  diffLines: AiRemediationDiffLine[];
+  warning?: string;
+  error?: string;
+}
+
+export interface AiRemediationExecuteResult {
+  success: boolean;
+  message: string;
+  actionType: AiRemediationActionType;
+  target: {
+    kind: string;
+    name: string;
+    namespace?: string;
+  };
+  error?: string;
+}
+
+export interface AiRemediationVerifyResult {
+  healthy: boolean;
+  statusSummary: string;
+  details: string;
+  newWarningEvents: Array<{
+    reason: string;
+    message: string;
+    involvedObject?: string;
+  }>;
+  checkedAt: string;
+}
+
 export interface AiDiagnosticChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  remediations?: AiRemediationOption[];
 }
 
 export interface AiDiagnosticsSettings {
@@ -842,6 +911,7 @@ export interface PodDiagnosticReport {
   keyFindings?: string[];
   recommendedSteps?: string[];
   readOnlyCommands?: string[];
+  remediations?: AiRemediationOption[];
   eventsSummary?: Array<{
     type: string;
     reason: string;

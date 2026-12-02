@@ -382,7 +382,7 @@ export function ResourceInspectorDrawer({
             onClick={() => onDiagnose(resource)}
             fullWidth
           >
-            AI Diagnose (Read-Only Chat)
+            AI Diagnose &amp; Remediate
           </Button>
         )}
 
