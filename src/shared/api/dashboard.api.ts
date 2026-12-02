@@ -117,6 +117,7 @@ import {
   ClusterHealthReport,
   ClusterTopology,
   PodDiagnosticReport,
+  AiDiagnosticChatMessage,
   AiDiagnosticsSettings,
   AiProviderModelInfo,
   AiProviderType,
@@ -1791,19 +1792,27 @@ export const usePodDiagnosis = (clusterId: string, namespace: string, podName: s
 
 export const fetchResourceDiagnosis = async (
   clusterId: string,
-  resourceType: 'pod' | 'deployment' | 'cluster',
+  resourceType: string,
   namespace: string,
   resourceName: string
 ): Promise<PodDiagnosticReport> => {
   const baseUrl = getBackendUrl();
+  const lower = (resourceType || 'pod').toLowerCase();
   let endpoint: string;
-  if (resourceType === 'deployment') {
+  if (lower === 'pod' || lower === 'pods') {
+    endpoint = `${baseUrl}/api/clusters/${clusterId}/pods/${encodeURIComponent(resourceName)}/diagnose?namespace=${encodeURIComponent(namespace || 'default')}`;
+  } else if (lower === 'deployment' || lower === 'deployments') {
     endpoint = `${baseUrl}/api/clusters/${clusterId}/deployments/${encodeURIComponent(resourceName)}/diagnose?namespace=${encodeURIComponent(namespace || 'default')}`;
-  } else if (resourceType === 'cluster') {
+  } else if (lower === 'cluster') {
     const qs = namespace && namespace !== 'all' ? `?namespace=${encodeURIComponent(namespace)}` : '';
     endpoint = `${baseUrl}/api/clusters/${clusterId}/diagnose${qs}`;
   } else {
-    endpoint = `${baseUrl}/api/clusters/${clusterId}/pods/${encodeURIComponent(resourceName)}/diagnose?namespace=${encodeURIComponent(namespace || 'default')}`;
+    const params = new URLSearchParams({
+      kind: resourceType,
+      name: resourceName,
+    });
+    if (namespace && namespace !== 'all') params.set('namespace', namespace);
+    endpoint = `${baseUrl}/api/clusters/${clusterId}/diagnose?${params.toString()}`;
   }
 
   const res = await fetch(endpoint);
@@ -1816,7 +1825,7 @@ export const fetchResourceDiagnosis = async (
 
 export const useResourceDiagnosis = (
   clusterId: string,
-  resourceType: 'pod' | 'deployment' | 'cluster',
+  resourceType: string,
   namespace: string,
   resourceName: string | null,
   enabled = true
@@ -1824,10 +1833,39 @@ export const useResourceDiagnosis = (
   return useQuery<PodDiagnosticReport>({
     queryKey: ['resourceDiagnosis', clusterId, resourceType, namespace, resourceName],
     queryFn: () => fetchResourceDiagnosis(clusterId, resourceType, namespace, resourceName || ''),
-    enabled: enabled && Boolean(clusterId) && (resourceType === 'cluster' || Boolean(resourceName)),
+    enabled:
+      enabled &&
+      Boolean(clusterId) &&
+      (resourceType.toLowerCase() === 'cluster' || Boolean(resourceName)),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+};
+
+export const sendAiDiagnosticChatRequest = async (
+  clusterId: string,
+  payload: {
+    resourceType: string;
+    resourceName: string;
+    namespace?: string;
+    telemetryContext?: string;
+    initialSummary?: string;
+    messages: AiDiagnosticChatMessage[];
+  }
+): Promise<{
+  success: boolean;
+  reply?: string;
+  provider?: AiProviderType;
+  model?: string;
+  error?: string;
+}> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/diagnose/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
 };
 
 // ==========================================

@@ -77,6 +77,8 @@ import {
   diagnosePodWithAi,
   diagnoseDeploymentWithAi,
   diagnoseClusterEventsWithAi,
+  diagnoseGenericResourceWithAi,
+  chatWithAiDiagnostics,
 } from '@/server/ai-diagnostics';
 import { AUTH_COOKIE_NAME, verifySessionToken } from '@/server/jwt';
 
@@ -136,6 +138,25 @@ export async function GET(
     }
 
     if (segment0 === 'diagnose') {
+      const targetKind = url.searchParams.get('kind');
+      const targetName = url.searchParams.get('name');
+      if (targetKind && targetName) {
+        const lowerKind = targetKind.toLowerCase();
+        if (lowerKind === 'pod' || lowerKind === 'pods') {
+          const report = await diagnosePodWithAi(clusterId, namespace || 'default', targetName);
+          return NextResponse.json(report);
+        }
+        if (lowerKind === 'deployment' || lowerKind === 'deployments') {
+          const report = await diagnoseDeploymentWithAi(clusterId, namespace || 'default', targetName);
+          return NextResponse.json(report);
+        }
+        if (lowerKind === 'cluster') {
+          const report = await diagnoseClusterEventsWithAi(clusterId, namespace);
+          return NextResponse.json(report);
+        }
+        const report = await diagnoseGenericResourceWithAi(clusterId, targetKind, namespace, targetName);
+        return NextResponse.json(report);
+      }
       const report = await diagnoseClusterEventsWithAi(clusterId, namespace);
       return NextResponse.json(report);
     }
@@ -491,6 +512,12 @@ export async function POST(
     const user = await extractUser(req);
 
     const segment0 = resource[0]?.toLowerCase();
+
+    // 0. Read-only AI SRE follow-up chat: /diagnose/chat
+    if (segment0 === 'diagnose' && resource[1]?.toLowerCase() === 'chat') {
+      const result = await chatWithAiDiagnostics(clusterId, body);
+      return NextResponse.json(result, { status: result.success ? 200 : 400 });
+    }
 
     // 1. Pod restart: /pods/[name]/restart
     if (segment0 === 'pods' && resource.length >= 3 && resource[2] === 'restart') {

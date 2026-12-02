@@ -807,6 +807,11 @@ export interface AiProviderModelInfo {
   inputTokenLimit?: number;
 }
 
+export interface AiDiagnosticChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AiDiagnosticsSettings {
   enabled: boolean;
   provider: AiProviderType;
@@ -819,13 +824,14 @@ export interface AiDiagnosticsSettings {
 }
 
 export interface PodDiagnosticReport {
-  resourceType?: 'pod' | 'deployment' | 'cluster';
+  resourceType?: string;
   podName: string;
   namespace: string;
   severity: 'critical' | 'warning' | 'info';
   status: string;
   rootCause: string;
   explanation: string;
+  telemetryContext?: string;
   analysisEngine?: 'llm' | 'unconfigured' | 'error' | 'rules';
   requiresConfiguration?: boolean;
   llmError?: string;

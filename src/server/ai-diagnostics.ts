@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import type * as k8s from '@kubernetes/client-node';
 import {
+  AiDiagnosticChatMessage,
   AiDiagnosticsSettings,
   AiProviderModelInfo,
   AiProviderType,
@@ -11,6 +12,7 @@ import {
 import {
   diagnosePodResource,
   fetchPodLogsContent,
+  fetchResourceYamlContent,
   getClusterApiClients,
 } from './k8s-client';
 import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
@@ -547,6 +549,172 @@ async function invokeLlmRaw(
   }
 }
 
+async function invokeLlmChatRaw(
+  cfg: { provider: AiProviderType; model: string; baseUrl?: string; apiKey: string },
+  systemPrompt: string,
+  messages: AiDiagnosticChatMessage[]
+): Promise<string> {
+  const timeoutMs = LLM_TIMEOUT_MS;
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    if (cfg.provider === 'openai' || cfg.provider === 'openai-compatible') {
+      const baseUrl =
+        cfg.provider === 'openai'
+          ? (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')
+          : (cfg.baseUrl || '').replace(/\/+$/, '');
+      if (!baseUrl) {
+        throw new Error('Base URL is required for OpenAI-Compatible endpoints.');
+      }
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+      const isReasoningModel = /^(o[134]|gpt-5)/i.test(cfg.model.trim());
+
+      logAi('info', 'chat.request.start', {
+        provider: cfg.provider,
+        model: cfg.model,
+        host: getSafeHost(baseUrl),
+        turns: messages.length,
+      });
+
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: cfg.model,
+          ...(!isReasoningModel ? { temperature: 0.2 } : {}),
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...messages.map((m) => ({ role: m.role, content: m.content })),
+          ],
+        }),
+      });
+      const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
+      if (!res.ok) {
+        const msg = json?.error?.message || `LLM HTTP ${res.status}`;
+        logAi('warn', 'chat.request.failed', { provider: cfg.provider, model: cfg.model, status: res.status, latencyMs, error: msg });
+        throw new Error(msg);
+      }
+      const content = json?.choices?.[0]?.message?.content;
+      if (!content) throw new Error('Empty chat completion from provider.');
+      logAi('info', 'chat.request.ok', { provider: cfg.provider, model: cfg.model, status: res.status, latencyMs });
+      return String(content);
+    }
+
+    if (cfg.provider === 'anthropic') {
+      const endpoint = (cfg.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
+      logAi('info', 'chat.request.start', {
+        provider: cfg.provider,
+        model: cfg.model,
+        host: getSafeHost(endpoint),
+        turns: messages.length,
+      });
+      const res = await fetch(`${endpoint}/v1/messages`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': cfg.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          max_tokens: 1800,
+          temperature: 0.2,
+          system: systemPrompt,
+          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+        }),
+      });
+      const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
+      if (!res.ok) {
+        const msg = json?.error?.message || `Anthropic HTTP ${res.status}`;
+        logAi('warn', 'chat.request.failed', { provider: cfg.provider, model: cfg.model, status: res.status, latencyMs, error: msg });
+        throw new Error(msg);
+      }
+      const textBlock = Array.isArray(json?.content)
+        ? json.content.find((b: any) => b.type === 'text')?.text
+        : '';
+      if (!textBlock) throw new Error('Empty chat response from Anthropic API.');
+      logAi('info', 'chat.request.ok', { provider: cfg.provider, model: cfg.model, status: res.status, latencyMs });
+      return String(textBlock);
+    }
+
+    // Google Gemini API
+    const modelId = cfg.model.replace(/^models\//, '');
+    const endpointBase = (cfg.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    logAi('info', 'chat.request.start', {
+      provider: cfg.provider,
+      model: modelId,
+      host: getSafeHost(endpointBase),
+      turns: messages.length,
+    });
+    const res = await fetch(
+      `${endpointBase}/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`,
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: messages.map((m) => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }],
+          })),
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 2048,
+          },
+        }),
+      }
+    );
+    const json: any = await res.json().catch(() => ({}));
+    const latencyMs = Date.now() - startedAt;
+    if (!res.ok) {
+      const msg = json?.error?.message || `Gemini HTTP ${res.status}`;
+      logAi('warn', 'chat.request.failed', { provider: cfg.provider, model: modelId, status: res.status, latencyMs, error: msg });
+      throw new Error(msg);
+    }
+    const candidate = json?.candidates?.[0];
+    const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    const nonThoughtText = parts
+      .filter((p) => !p?.thought && typeof p?.text === 'string')
+      .map((p) => p.text)
+      .join('');
+    const anyText = parts
+      .filter((p) => typeof p?.text === 'string')
+      .map((p) => p.text)
+      .join('');
+    const text = nonThoughtText || anyText;
+    if (!text) {
+      throw new Error(
+        candidate?.finishReason
+          ? `Gemini returned empty reply (${candidate.finishReason})`
+          : 'Empty chat response from Gemini API.'
+      );
+    }
+    logAi('info', 'chat.request.ok', { provider: cfg.provider, model: modelId, status: res.status, latencyMs });
+    return String(text);
+  } catch (err: any) {
+    const latencyMs = Date.now() - startedAt;
+    const formatted = formatFetchError(err, timeoutMs);
+    logAi('error', 'chat.request.error', {
+      provider: cfg.provider,
+      model: cfg.model,
+      latencyMs,
+      error: formatted,
+    });
+    throw new Error(formatted);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function resolveActiveLlmConfig(): Promise<{
   enabled: boolean;
   provider: AiProviderType;
@@ -1039,7 +1207,10 @@ export async function diagnosePodWithAi(
 
   logAi('info', 'diagnose.pod.start', { clusterId, namespace, podName });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  const report = mergeLlmIntoReport(enrichedBaseline, llmRes);
+  const report = {
+    ...mergeLlmIntoReport(enrichedBaseline, llmRes),
+    telemetryContext: redactSensitiveText(telemetryContext),
+  };
   logAi('info', 'diagnose.pod.done', {
     clusterId,
     namespace,
@@ -1235,7 +1406,10 @@ export async function diagnoseDeploymentWithAi(
 
   logAi('info', 'diagnose.deployment.start', { clusterId, namespace, deploymentName });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  const report = mergeLlmIntoReport(baseline, llmRes);
+  const report = {
+    ...mergeLlmIntoReport(baseline, llmRes),
+    telemetryContext: redactSensitiveText(telemetryContext),
+  };
   logAi('info', 'diagnose.deployment.done', {
     clusterId,
     namespace,
@@ -1380,7 +1554,10 @@ export async function diagnoseClusterEventsWithAi(
 
   logAi('info', 'diagnose.cluster.start', { clusterId, namespace: targetNs || 'all' });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  const report = mergeLlmIntoReport(baseline, llmRes);
+  const report = {
+    ...mergeLlmIntoReport(baseline, llmRes),
+    telemetryContext: redactSensitiveText(telemetryContext),
+  };
   logAi('info', 'diagnose.cluster.done', {
     clusterId,
     namespace: targetNs || 'all',
@@ -1388,4 +1565,272 @@ export async function diagnoseClusterEventsWithAi(
     severity: report.severity,
   });
   return report;
+}
+
+const KIND_TO_PLURAL: Record<string, string> = {
+  pod: 'pods',
+  pods: 'pods',
+  deployment: 'deployments',
+  deployments: 'deployments',
+  daemonset: 'daemonsets',
+  daemonsets: 'daemonsets',
+  statefulset: 'statefulsets',
+  statefulsets: 'statefulsets',
+  replicaset: 'replicasets',
+  replicasets: 'replicasets',
+  job: 'jobs',
+  jobs: 'jobs',
+  cronjob: 'cronjobs',
+  cronjobs: 'cronjobs',
+  service: 'services',
+  services: 'services',
+  ingress: 'ingresses',
+  ingresses: 'ingresses',
+  networkpolicy: 'networkpolicies',
+  networkpolicies: 'networkpolicies',
+  configmap: 'configmaps',
+  configmaps: 'configmaps',
+  secret: 'secrets',
+  secrets: 'secrets',
+  pvc: 'pvcs',
+  pvcs: 'pvcs',
+  persistentvolumeclaim: 'pvcs',
+  persistentvolumeclaims: 'pvcs',
+  pv: 'pvs',
+  pvs: 'pvs',
+  persistentvolume: 'pvs',
+  persistentvolumes: 'pvs',
+  node: 'nodes',
+  nodes: 'nodes',
+  namespace: 'namespaces',
+  namespaces: 'namespaces',
+  hpa: 'hpas',
+  hpas: 'hpas',
+  horizontalpodautoscaler: 'hpas',
+  serviceaccount: 'serviceaccounts',
+  serviceaccounts: 'serviceaccounts',
+  storageclass: 'storageclasses',
+  storageclasses: 'storageclasses',
+  gateway: 'gateways',
+  gateways: 'gateways',
+  httproute: 'httproutes',
+  httproutes: 'httproutes',
+};
+
+export async function diagnoseGenericResourceWithAi(
+  clusterId: string,
+  kind: string,
+  namespace: string | undefined,
+  resourceName: string
+): Promise<PodDiagnosticReport> {
+  const clients = getClusterApiClients(clusterId);
+  if (!clients) {
+    throw new Error(`Cluster ${clusterId} not connected.`);
+  }
+
+  const normalizedKind = kind.trim();
+  const lowerKind = normalizedKind.toLowerCase();
+  const pluralType = KIND_TO_PLURAL[lowerKind] || (lowerKind.endsWith('s') ? lowerKind : `${lowerKind}s`);
+  const targetNs = namespace && namespace !== 'all' && namespace !== '-' ? namespace : 'default';
+
+  let manifestYaml = '';
+  if (pluralType === 'secrets') {
+    manifestYaml = `# Secret data intentionally redacted in read-only AI diagnostics.\nkind: Secret\nmetadata:\n  name: ${resourceName}\n  namespace: ${targetNs}`;
+  } else {
+    try {
+      manifestYaml = await fetchResourceYamlContent(clusterId, pluralType, resourceName, targetNs);
+    } catch {
+      manifestYaml = '';
+    }
+  }
+
+  let events: k8s.CoreV1Event[] = [];
+  try {
+    const evRes =
+      pluralType === 'nodes' || pluralType === 'namespaces' || pluralType === 'pvs' || pluralType === 'storageclasses'
+        ? await clients.coreApi.listEventForAllNamespaces({
+            fieldSelector: `involvedObject.name=${resourceName}`,
+          })
+        : await clients.coreApi.listNamespacedEvent({
+            namespace: targetNs,
+            fieldSelector: `involvedObject.name=${resourceName}`,
+          });
+    events = evRes.items || [];
+  } catch {
+    // Non-fatal
+  }
+
+  let relatedPodsSummary: any[] = [];
+  if (['daemonsets', 'statefulsets', 'replicasets', 'jobs'].includes(pluralType)) {
+    try {
+      const podRes = await clients.coreApi.listNamespacedPod({ namespace: targetNs });
+      const matching = (podRes.items || []).filter((p) =>
+        p.metadata?.name?.startsWith(`${resourceName}-`)
+      );
+      relatedPodsSummary = matching.slice(0, 10).map((p) => ({
+        name: p.metadata?.name,
+        phase: p.status?.phase,
+        restarts: (p.status?.containerStatuses || []).reduce((acc, c) => acc + (c.restartCount || 0), 0),
+        waitingReason: p.status?.containerStatuses?.find((c) => c.state?.waiting)?.state?.waiting?.reason,
+      }));
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  const eventsSummary = summarizeEvents(events, 15);
+  const warningEvents = eventsSummary.filter((e) => e.type === 'Warning');
+
+  const safeManifest = redactSensitiveText(manifestYaml).slice(0, 5000);
+  const telemetryContext = JSON.stringify(
+    {
+      targetType: normalizedKind,
+      name: resourceName,
+      namespace: targetNs,
+      warningEventsCount: warningEvents.length,
+      recentEvents: eventsSummary,
+      ...(relatedPodsSummary.length > 0 ? { relatedPods: relatedPodsSummary } : {}),
+      manifestYamlSnippet: safeManifest || 'Manifest YAML unavailable or cluster-scoped.',
+    },
+    null,
+    2
+  );
+
+  const cmdNsFlag = ['nodes', 'namespaces', 'pvs', 'storageclasses'].includes(pluralType)
+    ? ''
+    : ` -n ${targetNs}`;
+  const baseline: PodDiagnosticReport = {
+    resourceType: normalizedKind,
+    podName: resourceName,
+    namespace: targetNs,
+    severity: warningEvents.length > 0 ? 'warning' : 'info',
+    status: warningEvents.length > 0 ? `${warningEvents.length} Warning Events` : 'Inspected',
+    rootCause: `${normalizedKind} ${resourceName} Inspected`,
+    explanation: `Collected live manifest and ${eventsSummary.length} events for ${normalizedKind} ${resourceName}.`,
+    readOnlyNotice: READ_ONLY_NOTICE,
+    eventsSummary,
+    readOnlyCommands: [
+      `kubectl describe ${lowerKind} ${resourceName}${cmdNsFlag}`,
+      `kubectl get ${lowerKind} ${resourceName}${cmdNsFlag} -o yaml`,
+      `kubectl get events${cmdNsFlag || ' -A'} --field-selector involvedObject.name=${resourceName}`,
+    ],
+    evidence: {
+      failedEvent: warningEvents[0]?.message,
+      relevantLogSnippet: safeManifest ? safeManifest.split('\n').slice(0, 24).join('\n') : undefined,
+    },
+    suggestedFix: {
+      description: 'Review the collected telemetry and advisory steps.',
+      actionType: 'none',
+    },
+    analyzedAt: new Date().toISOString(),
+  };
+
+  logAi('info', 'diagnose.generic.start', { clusterId, kind: normalizedKind, namespace: targetNs, resourceName });
+  const llmRes = await callReadOnlyLlm(telemetryContext);
+  const report = {
+    ...mergeLlmIntoReport(baseline, llmRes),
+    telemetryContext: redactSensitiveText(telemetryContext),
+  };
+  logAi('info', 'diagnose.generic.done', {
+    clusterId,
+    kind: normalizedKind,
+    namespace: targetNs,
+    resourceName,
+    engine: report.analysisEngine,
+    severity: report.severity,
+  });
+  return report;
+}
+
+const STRICT_READ_ONLY_CHAT_SYSTEM_PROMPT = `You are NextKube Read-Only Kubernetes SRE Chat Assistant.
+STRICT SECURITY POLICY:
+- You are strictly READ-ONLY. Never claim to have applied, patched, restarted, deleted, scaled, or executed commands against the cluster.
+- Ground all answers in the provided Kubernetes resource telemetry, events, and redacted logs.
+- Format your responses cleanly using Markdown: concise headings, bullet points, alternative resolution options with trade-offs, and read-only kubectl verification commands or advisory YAML snippets clearly labeled for operator review.`;
+
+export async function chatWithAiDiagnostics(
+  clusterId: string,
+  input: {
+    resourceType: string;
+    resourceName: string;
+    namespace?: string;
+    telemetryContext?: string;
+    initialSummary?: string;
+    messages: AiDiagnosticChatMessage[];
+  }
+): Promise<{
+  success: boolean;
+  reply?: string;
+  provider?: AiProviderType;
+  model?: string;
+  error?: string;
+}> {
+  const cfg = await resolveActiveLlmConfig();
+  if (!cfg) {
+    return {
+      success: false,
+      error: 'No LLM API key configured. Open Settings -> AI Diagnostics (LLM) to add your provider key.',
+    };
+  }
+
+  const sanitizedHistory = (input.messages || [])
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .slice(-16)
+    .map((m) => ({
+      role: m.role,
+      content: redactSensitiveText(m.content.trim()),
+    }));
+
+  if (sanitizedHistory.length === 0) {
+    return { success: false, error: 'Cannot send an empty chat message.' };
+  }
+
+  const contextEnvelope = redactSensitiveText(
+    [
+      `Target Cluster: ${clusterId}`,
+      `Resource: ${input.resourceType} ${input.namespace ? `${input.namespace}/` : ''}${input.resourceName}`,
+      input.initialSummary ? `Initial Diagnostic Summary:\n${input.initialSummary}` : '',
+      input.telemetryContext ? `Collected Live Telemetry (Read-Only Snapshot):\n${input.telemetryContext.slice(0, 9000)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+  );
+
+  const groundedMessages: AiDiagnosticChatMessage[] = [
+    {
+      role: 'user',
+      content: `Here is the live read-only Kubernetes telemetry context for our session:\n\n${contextEnvelope}`,
+    },
+    {
+      role: 'assistant',
+      content: 'Understood. I have reviewed the read-only cluster telemetry and I am ready to answer follow-up questions.',
+    },
+    ...sanitizedHistory,
+  ];
+
+  try {
+    const reply = await invokeLlmChatRaw(
+      {
+        provider: cfg.provider,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey || '',
+      },
+      STRICT_READ_ONLY_CHAT_SYSTEM_PROMPT,
+      groundedMessages
+    );
+    return {
+      success: true,
+      reply,
+      provider: cfg.provider,
+      model: cfg.model,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      provider: cfg.provider,
+      model: cfg.model,
+      error: err?.message || 'LLM chat request failed.',
+    };
+  }
 }
