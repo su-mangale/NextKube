@@ -2247,7 +2247,7 @@ spec:
           {/* Tab 1: Pods -> Logs + Terminal + AI Diagnose */}
           {tab === 1 && (
             <>
-              <Tooltip title="AI Root-Cause Diagnosis (Read-Only)">
+              <Tooltip title="AI Diagnose & Remediate">
                 <IconButton
                   size="small"
                   aria-label={`Diagnose pod ${resource.name}`}
@@ -2310,7 +2310,7 @@ spec:
           {/* Tab 2: Deployments -> AI Diagnose (Read-Only) + Scale + Logs */}
           {tab === 2 && (
             <>
-              <Tooltip title="AI Root-Cause Diagnosis (Read-Only)">
+              <Tooltip title="AI Diagnose & Remediate">
                 <IconButton
                   size="small"
                   aria-label={`Diagnose deployment ${resource.name}`}
@@ -3313,7 +3313,7 @@ spec:
                     }
                     sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', height: 28, borderRadius: 1.5 }}
                   >
-                    AI Diagnose Events (Read-Only)
+                    AI Diagnose Events
                   </Button>
                 )}
               </Box>
@@ -5070,7 +5070,7 @@ spec:
             <ListItemIcon>
               <AutoAwesomeIcon fontSize="small" sx={{ color: 'secondary.main' }} />
             </ListItemIcon>
-            <ListItemText primary="AI SRE Chat Diagnosis" secondary="Read-only evidence & follow-ups" />
+            <ListItemText primary="Ask NextKube AI" secondary="RCA chat & validated fixes" />
           </MenuItem>
         )}
 
@@ -6212,7 +6212,7 @@ spec:
         }}
       />
 
-      {/* Strictly Read-Only AI Root-Cause Diagnostic Dialog */}
+      {/* Interactive NextKube AI SRE Chat & Validated Remediation Window */}
       {diagnosticTarget && (
         <PodDiagnosticDialog
           open={Boolean(diagnosticTarget)}
@@ -6226,6 +6226,11 @@ spec:
             setDiagnosticTarget(null);
             setSettingsInitialTab(3);
             setSettingsDialogOpen(true);
+          }}
+          onRemediationApplied={() => {
+            handleRefreshAll();
+            setToastSeverity('success');
+            setToastMessage('Validated AI remediation applied to cluster.');
           }}
         />
       )}

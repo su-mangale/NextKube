@@ -7,12 +7,15 @@ import {
   AiDiagnosticsSettings,
   AiProviderModelInfo,
   AiProviderType,
+  AiRemediationActionType,
+  AiRemediationOption,
   PodDiagnosticReport,
 } from '@/shared/types/dashboard.types';
 import {
   diagnosePodResource,
   fetchPodLogsContent,
   fetchResourceYamlContent,
+  fetchWorkloadRolloutHistory,
   getClusterApiClients,
 } from './k8s-client';
 import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
@@ -89,6 +92,7 @@ export interface LlmDiagnosticPayload {
   readOnlyCommands?: string[];
   advisoryYaml?: string;
   fixDescription?: string;
+  remediations?: AiRemediationOption[];
 }
 
 const DEFAULT_MODELS: Record<AiProviderType, string> = {
@@ -290,22 +294,85 @@ function extractJsonBlock(rawText: string): LlmDiagnosticPayload {
   return JSON.parse(jsonText) as LlmDiagnosticPayload;
 }
 
-const STRICT_READ_ONLY_SYSTEM_PROMPT = `You are NextKube Read-Only Kubernetes SRE Diagnostician.
-STRICT SECURITY POLICY:
-- You are strictly READ-ONLY. Never claim you applied, patched, restarted, deleted, scaled, or executed any command against the cluster.
-- Only analyze the provided cluster telemetry, Kubernetes events, container states, and redacted log snippets.
-- Provide concise, accurate root-cause analysis and read-only inspection commands (kubectl get/describe/logs/top/events) plus optional advisory YAML snippets labeled strictly for operator review.
+const VALID_REMEDIATION_ACTIONS: AiRemediationActionType[] = [
+  'patch-yaml',
+  'rollout-restart',
+  'rollback-revision',
+  'scale-replicas',
+  'delete-pod',
+  'reconcile-flux',
+];
+
+function normalizeRemediations(
+  raw: unknown,
+  defaultTarget: { kind: string; name: string; namespace?: string }
+): AiRemediationOption[] {
+  if (!Array.isArray(raw)) return [];
+  const items: AiRemediationOption[] = [];
+  for (let idx = 0; idx < raw.length && items.length < 4; idx++) {
+    const r: any = raw[idx];
+    if (!r || typeof r !== 'object') continue;
+    const actionType: AiRemediationActionType = VALID_REMEDIATION_ACTIONS.includes(r.actionType)
+      ? r.actionType
+      : r.patchYaml
+      ? 'patch-yaml'
+      : 'rollout-restart';
+    const targetKind = String(r?.target?.kind || defaultTarget.kind || 'Deployment');
+    const targetName = String(r?.target?.name || defaultTarget.name || '');
+    if (!targetName) continue;
+    const risk = r.risk === 'high' || r.risk === 'medium' || r.risk === 'low' ? r.risk : 'low';
+    items.push({
+      id: String(r.id || `rem-${idx + 1}`),
+      title: String(r.title || `Apply ${actionType}`),
+      description: String(r.description || ''),
+      risk,
+      actionType,
+      target: {
+        kind: targetKind,
+        name: targetName,
+        namespace: r?.target?.namespace || defaultTarget.namespace,
+      },
+      ...(typeof r.patchYaml === 'string' && r.patchYaml.trim() ? { patchYaml: r.patchYaml.trim() } : {}),
+      ...(typeof r.replicas === 'number' ? { replicas: r.replicas } : {}),
+      ...(typeof r.revision === 'number' ? { revision: r.revision } : {}),
+      ...(typeof r.fluxKind === 'string' && r.fluxKind.trim() ? { fluxKind: r.fluxKind.trim() } : {}),
+      ...(typeof r.commandPreview === 'string' && r.commandPreview.trim()
+        ? { commandPreview: r.commandPreview.trim() }
+        : {}),
+    });
+  }
+  return items;
+}
+
+const SRE_RCA_SYSTEM_PROMPT = `You are NextKube AI, an expert Kubernetes SRE Copilot integrated directly inside the NextKube dashboard.
+YOUR ROLE:
+- Analyze the provided live Kubernetes telemetry (container specs, exit reasons, current + previous logs, events, rollout revisions, and GitOps labels) and produce a sharp Root-Cause Analysis plus 1 to 3 concrete, ranked remediations ready for operator validation before execution.
+- Always target the owning controller (Deployment/StatefulSet/DaemonSet) for spec/image/resource fixes instead of patching an ephemeral Pod directly.
+- For "patch-yaml", provide a clean minimal Kubernetes StrategicMergePatch YAML (including apiVersion, kind, metadata.name, metadata.namespace, and only the changed spec fields using exact container names from telemetry).
+- Notice any FluxCD ownership labels: if managed by Flux, you may include both a quick remediation ("patch-yaml" / "rollback-revision" / "rollout-restart") and/or "reconcile-flux" so the operator has full choice during validation.
 
 Return ONLY a valid JSON object matching this schema:
 {
   "severity": "critical" | "warning" | "info",
   "rootCause": "Short headline (max 12 words)",
-  "explanation": "Clear 2-4 sentence technical explanation grounded strictly in the observed telemetry.",
+  "explanation": "Clear technical explanation grounded in the observed evidence.",
   "keyFindings": ["Observed fact 1", "Observed fact 2"],
-  "recommendedSteps": ["Human operator verification step 1", "Step 2"],
+  "recommendedSteps": ["Verification or prevention step 1", "Step 2"],
   "readOnlyCommands": ["kubectl describe ...", "kubectl logs ..."],
-  "fixDescription": "Advisory remediation guidance for the operator (never applied automatically)",
-  "advisoryYaml": "Optional advisory YAML snippet for operator review (empty string if none needed)"
+  "remediations": [
+    {
+      "id": "rem-1",
+      "title": "Short button/card title (e.g. Fix nginx image tag)",
+      "description": "What this change does and why it resolves the root cause.",
+      "risk": "low" | "medium" | "high",
+      "actionType": "patch-yaml" | "rollout-restart" | "rollback-revision" | "scale-replicas" | "delete-pod" | "reconcile-flux",
+      "target": { "kind": "Deployment", "name": "exact-name", "namespace": "exact-ns" },
+      "patchYaml": "Minimal StrategicMergePatch YAML (only when actionType is patch-yaml)",
+      "replicas": 2,
+      "revision": 1,
+      "commandPreview": "kubectl ..."
+    }
+  ]
 }`;
 
 async function invokeLlmRaw(
@@ -1023,7 +1090,7 @@ async function callReadOnlyLlm(telemetryContext: string): Promise<{
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey || '',
       },
-      STRICT_READ_ONLY_SYSTEM_PROMPT,
+      SRE_RCA_SYSTEM_PROMPT,
       redactSensitiveText(telemetryContext)
     );
     const parsed = extractJsonBlock(raw);
@@ -1121,6 +1188,13 @@ function mergeLlmIntoReport(
     };
   }
 
+  const defaultTarget = base.suggestedFix?.targetWorkload || {
+    kind: base.resourceType === 'pod' ? 'Pod' : base.resourceType || 'Deployment',
+    name: base.podName,
+    namespace: base.namespace,
+  };
+  const remediations = normalizeRemediations(payload.remediations, defaultTarget);
+
   return {
     ...base,
     severity:
@@ -1146,10 +1220,17 @@ function mergeLlmIntoReport(
       Array.isArray(payload.readOnlyCommands) && payload.readOnlyCommands.length > 0
         ? payload.readOnlyCommands.map((s) => String(s))
         : base.readOnlyCommands,
+    remediations,
     suggestedFix: {
       ...base.suggestedFix,
-      description: payload.fixDescription?.trim() || base.suggestedFix.description,
-      patchYaml: payload.advisoryYaml?.trim() || base.suggestedFix.patchYaml,
+      description:
+        remediations[0]?.description ||
+        payload.fixDescription?.trim() ||
+        base.suggestedFix.description,
+      patchYaml:
+        remediations.find((r) => r.patchYaml)?.patchYaml ||
+        payload.advisoryYaml?.trim() ||
+        base.suggestedFix.patchYaml,
     },
   };
 }
@@ -1163,13 +1244,28 @@ export async function diagnosePodWithAi(
   const clients = getClusterApiClients(clusterId);
 
   let eventsSummary: PodDiagnosticReport['eventsSummary'] = [];
+  let previousLogs = '';
+  let podContainers: Array<{ name: string; image?: string; resources?: any }> = [];
   if (clients) {
     try {
-      const evRes = await clients.coreApi.listNamespacedEvent({
-        namespace,
-        fieldSelector: `involvedObject.name=${podName}`,
-      });
+      const [evRes, podObj] = await Promise.all([
+        clients.coreApi
+          .listNamespacedEvent({
+            namespace,
+            fieldSelector: `involvedObject.name=${podName}`,
+          })
+          .catch(() => ({ items: [] as k8s.CoreV1Event[] })),
+        clients.coreApi.readNamespacedPod({ name: podName, namespace }).catch(() => null),
+      ]);
       eventsSummary = summarizeEvents(evRes.items || [], 12);
+      if (podObj?.spec?.containers) {
+        podContainers = podObj.spec.containers.map((c) => ({
+          name: c.name,
+          image: c.image,
+          resources: c.resources,
+        }));
+      }
+      previousLogs = await fetchPodLogsContent(clusterId, namespace, podName, undefined, 40, true).catch(() => '');
     } catch {
       // Non-fatal
     }
@@ -1193,13 +1289,12 @@ export async function diagnosePodWithAi(
       name: podName,
       namespace,
       status: baseline.status,
-      ruleBaseline: {
-        severity: baseline.severity,
-        rootCause: baseline.rootCause,
-        evidence: baseline.evidence,
-      },
+      ownerWorkload: baseline.suggestedFix?.targetWorkload,
+      containers: podContainers,
+      evidence: baseline.evidence,
       recentEvents: eventsSummary,
-      logTail: (baseline.rawLogs || '').slice(-3500),
+      logTail: (baseline.rawLogs || '').slice(-3000),
+      ...(previousLogs ? { previousCrashedLogTail: previousLogs.slice(-2000) } : {}),
     },
     null,
     2
@@ -1376,13 +1471,40 @@ export async function diagnoseDeploymentWithAi(
     analyzedAt: new Date().toISOString(),
   };
 
+  let rolloutRevisions: Array<{ revision: number; image?: string; timestamp: string; isCurrent?: boolean }> = [];
+  try {
+    const history = await fetchWorkloadRolloutHistory(clusterId, namespace, 'deployment', deploymentName);
+    rolloutRevisions = (history || []).slice(0, 5).map((r) => ({
+      revision: r.revision,
+      image: r.image,
+      timestamp: r.timestamp,
+      isCurrent: r.isCurrent,
+    }));
+  } catch {
+    // Non-fatal
+  }
+
+  const deploymentLabels = deployment.metadata?.labels || {};
+  const gitOpsOwner = deploymentLabels['kustomize.toolkit.fluxcd.io/name']
+    ? `Flux Kustomization: ${deploymentLabels['kustomize.toolkit.fluxcd.io/namespace'] || ''}/${deploymentLabels['kustomize.toolkit.fluxcd.io/name']}`
+    : deploymentLabels['helm.toolkit.fluxcd.io/name']
+    ? `Flux HelmRelease: ${deploymentLabels['helm.toolkit.fluxcd.io/namespace'] || ''}/${deploymentLabels['helm.toolkit.fluxcd.io/name']}`
+    : undefined;
+
   const telemetryContext = JSON.stringify(
     {
       targetType: 'Deployment',
       name: deploymentName,
       namespace,
+      ...(gitOpsOwner ? { gitOpsOwner } : {}),
       replicas: { desired, ready, available, unavailable },
       strategy: deployment.spec?.strategy?.type,
+      containers: (deployment.spec?.template?.spec?.containers || []).map((c) => ({
+        name: c.name,
+        image: c.image,
+        resources: c.resources,
+      })),
+      rolloutHistory: rolloutRevisions,
       conditions: conditions.map((c) => ({
         type: c.type,
         status: c.status,
@@ -1742,11 +1864,34 @@ export async function diagnoseGenericResourceWithAi(
   return report;
 }
 
-const STRICT_READ_ONLY_CHAT_SYSTEM_PROMPT = `You are NextKube Read-Only Kubernetes SRE Chat Assistant.
-STRICT SECURITY POLICY:
-- You are strictly READ-ONLY. Never claim to have applied, patched, restarted, deleted, scaled, or executed commands against the cluster.
-- Ground all answers in the provided Kubernetes resource telemetry, events, and redacted logs.
-- Format your responses cleanly using Markdown: concise headings, bullet points, alternative resolution options with trade-offs, and read-only kubectl verification commands or advisory YAML snippets clearly labeled for operator review.`;
+const SRE_CHAT_SYSTEM_PROMPT = `You are NextKube AI, a ChatGPT/Gemini-style Kubernetes SRE Copilot helping an operator troubleshoot live cluster issues and choose the best remediation.
+GUIDELINES:
+- Respond naturally, clearly, and concisely in Markdown (headings, bullets, trade-offs, and inline/fenced code blocks).
+- Whenever you propose one or more concrete cluster changes (such as patching image/resources/probes, scaling, rolling back, restarting, deleting a stuck pod, or reconciling Flux), append a fenced block at the VERY END of your reply with language \`\`\`remediation-json containing a JSON array of 1-3 options matching:
+[{"id":"alt-1","title":"Short label","description":"Why this works","risk":"low"|"medium"|"high","actionType":"patch-yaml"|"rollout-restart"|"rollback-revision"|"scale-replicas"|"delete-pod"|"reconcile-flux","target":{"kind":"Deployment","name":"...","namespace":"..."},"patchYaml":"...","replicas":2,"revision":1,"commandPreview":"kubectl ..."}]
+- Never claim you have already applied any change; NextKube will validate (dry-run + diff + user confirmation) any option the operator clicks.`;
+
+function extractChatRemediations(
+  rawReply: string,
+  defaultTarget: { kind: string; name: string; namespace?: string }
+): { cleanReply: string; remediations: AiRemediationOption[] } {
+  const regex = /```remediation-json\s*([\s\S]*?)```/i;
+  const match = rawReply.match(regex);
+  if (!match) {
+    return { cleanReply: rawReply.trim(), remediations: [] };
+  }
+  let parsed: unknown = [];
+  try {
+    parsed = JSON.parse(match[1].trim());
+  } catch {
+    parsed = [];
+  }
+  const cleanReply = rawReply.replace(regex, '').trim();
+  return {
+    cleanReply,
+    remediations: normalizeRemediations(parsed, defaultTarget),
+  };
+}
 
 export async function chatWithAiDiagnostics(
   clusterId: string,
@@ -1761,6 +1906,7 @@ export async function chatWithAiDiagnostics(
 ): Promise<{
   success: boolean;
   reply?: string;
+  remediations?: AiRemediationOption[];
   provider?: AiProviderType;
   model?: string;
   error?: string;
@@ -1789,8 +1935,8 @@ export async function chatWithAiDiagnostics(
     [
       `Target Cluster: ${clusterId}`,
       `Resource: ${input.resourceType} ${input.namespace ? `${input.namespace}/` : ''}${input.resourceName}`,
-      input.initialSummary ? `Initial Diagnostic Summary:\n${input.initialSummary}` : '',
-      input.telemetryContext ? `Collected Live Telemetry (Read-Only Snapshot):\n${input.telemetryContext.slice(0, 9000)}` : '',
+      input.initialSummary ? `Initial RCA Summary:\n${input.initialSummary}` : '',
+      input.telemetryContext ? `Collected Live Cluster Telemetry:\n${input.telemetryContext.slice(0, 9500)}` : '',
     ]
       .filter(Boolean)
       .join('\n\n')
@@ -1799,29 +1945,35 @@ export async function chatWithAiDiagnostics(
   const groundedMessages: AiDiagnosticChatMessage[] = [
     {
       role: 'user',
-      content: `Here is the live read-only Kubernetes telemetry context for our session:\n\n${contextEnvelope}`,
+      content: `Here is the live Kubernetes telemetry context for our troubleshooting session:\n\n${contextEnvelope}`,
     },
     {
       role: 'assistant',
-      content: 'Understood. I have reviewed the read-only cluster telemetry and I am ready to answer follow-up questions.',
+      content: 'Got it. I have reviewed the live cluster telemetry and I am ready to discuss root causes, alternative fixes, and next steps.',
     },
     ...sanitizedHistory,
   ];
 
   try {
-    const reply = await invokeLlmChatRaw(
+    const rawReply = await invokeLlmChatRaw(
       {
         provider: cfg.provider,
         model: cfg.model,
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey || '',
       },
-      STRICT_READ_ONLY_CHAT_SYSTEM_PROMPT,
+      SRE_CHAT_SYSTEM_PROMPT,
       groundedMessages
     );
+    const { cleanReply, remediations } = extractChatRemediations(rawReply, {
+      kind: input.resourceType || 'Deployment',
+      name: input.resourceName,
+      namespace: input.namespace || 'default',
+    });
     return {
       success: true,
-      reply,
+      reply: cleanReply,
+      remediations,
       provider: cfg.provider,
       model: cfg.model,
     };

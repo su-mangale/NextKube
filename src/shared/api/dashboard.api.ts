@@ -121,6 +121,10 @@ import {
   AiDiagnosticsSettings,
   AiProviderModelInfo,
   AiProviderType,
+  AiRemediationOption,
+  AiRemediationPreviewResult,
+  AiRemediationExecuteResult,
+  AiRemediationVerifyResult,
   HelmCatalogItem,
   PortForwardSession,
   CreatePortForwardRequest,
@@ -1855,6 +1859,7 @@ export const sendAiDiagnosticChatRequest = async (
 ): Promise<{
   success: boolean;
   reply?: string;
+  remediations?: AiRemediationOption[];
   provider?: AiProviderType;
   model?: string;
   error?: string;
@@ -1864,6 +1869,45 @@ export const sendAiDiagnosticChatRequest = async (
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+  return res.json();
+};
+
+export const previewAiRemediationRequest = async (
+  clusterId: string,
+  option: AiRemediationOption
+): Promise<AiRemediationPreviewResult> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/diagnose/remediate/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ option }),
+  });
+  return res.json();
+};
+
+export const executeAiRemediationRequest = async (
+  clusterId: string,
+  option: AiRemediationOption
+): Promise<AiRemediationExecuteResult> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/diagnose/remediate/execute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ option }),
+  });
+  return res.json();
+};
+
+export const verifyAiRemediationRequest = async (
+  clusterId: string,
+  target: { kind: string; name: string; namespace?: string }
+): Promise<AiRemediationVerifyResult> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/diagnose/remediate/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target }),
   });
   return res.json();
 };
