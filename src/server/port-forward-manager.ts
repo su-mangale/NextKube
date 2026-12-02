@@ -1,6 +1,7 @@
 import net from 'net';
 import * as k8s from '@kubernetes/client-node';
 import { getClusterApiClients } from './k8s-client';
+import { logServer } from './logger';
 import {
   PortForwardSession,
   CreatePortForwardRequest,
@@ -210,6 +211,14 @@ export async function startPortForwardSession(
   };
 
   sessionsMap.set(sessionId, internal);
+  logServer('PortForward', 'info', 'tunnel.started', {
+    sessionId,
+    clusterId: session.clusterId,
+    namespace: session.namespace,
+    target: `${session.targetType}/${session.targetName}`,
+    localPort: session.localPort,
+    targetPort: session.targetPort,
+  });
   return session;
 }
 
@@ -247,6 +256,11 @@ export async function stopPortForwardSession(sessionId: string): Promise<boolean
 
   internal.session.status = 'stopped';
   sessionsMap.delete(sessionId);
+  logServer('PortForward', 'info', 'tunnel.stopped', {
+    sessionId,
+    clusterId: internal.session.clusterId,
+    localPort: internal.session.localPort,
+  });
   return true;
 }
 

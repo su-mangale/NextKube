@@ -1,6 +1,7 @@
 import * as k8s from '@kubernetes/client-node';
 import { dump as dumpYaml } from 'js-yaml';
 import { getClusterApiClients, formatAge } from './k8s-client';
+import { logServer } from './logger';
 
 const K8S_GITOPS_TIMEOUT_MS = 8000;
 
@@ -1656,6 +1657,13 @@ export async function deployFluxApplication(
       reconcileFluxResource(clusterId, 'Kustomization', `${fluxNamespace}/${appName}`, false),
     ]);
 
+    logServer('GitOps', 'info', 'deploy.app.ok', {
+      clusterId,
+      appName,
+      fluxNamespace,
+      targetNamespace,
+      resourcesCount: createdResources.length,
+    });
     return {
       success: true,
       appName,
@@ -1664,7 +1672,12 @@ export async function deployFluxApplication(
       createdResources,
     };
   } catch (err: any) {
-    console.warn(`[FluxGitOps] deployFluxApplication failed:`, err?.message || err);
+    logServer('GitOps', 'error', 'deploy.app.failed', {
+      clusterId,
+      appName,
+      fluxNamespace,
+      error: err?.message || String(err),
+    });
     return {
       success: false,
       error: err?.message || 'Failed to deploy GitOps application manifests.',

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { testClusterConnection } from '@/server/cluster-vault';
+import { logServer } from '@/server/logger';
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,6 +25,13 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await testClusterConnection(body);
+    logServer('Cluster', result.success ? 'info' : 'warn', 'test-connection', {
+      method,
+      success: result.success,
+      version: result.version,
+      latencyMs: result.latencyMs,
+      error: result.error,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err: any) {
     return NextResponse.json(
