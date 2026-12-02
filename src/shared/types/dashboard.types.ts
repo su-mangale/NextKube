@@ -794,13 +794,47 @@ export interface ClusterTopology {
 // AI-Powered Root-Cause Analysis (RCA) Types
 // ==========================================
 
+// ==========================================
+// AI Diagnostics & Root-Cause Analysis (Strictly Read-Only)
+// ==========================================
+
+export type AiProviderType = 'openai' | 'anthropic' | 'gemini' | 'openai-compatible';
+
+export interface AiDiagnosticsSettings {
+  enabled: boolean;
+  provider: AiProviderType;
+  model: string;
+  baseUrl?: string;
+  hasApiKey: boolean;
+  apiKeyPreview?: string;
+  readOnlyEnforced: true;
+  updatedAt?: string;
+}
+
 export interface PodDiagnosticReport {
+  resourceType?: 'pod' | 'deployment' | 'cluster';
   podName: string;
   namespace: string;
   severity: 'critical' | 'warning' | 'info';
   status: string;
   rootCause: string;
   explanation: string;
+  analysisEngine?: 'llm' | 'rules';
+  modelName?: string;
+  providerName?: string;
+  readOnlyNotice?: string;
+  llmWarning?: string;
+  keyFindings?: string[];
+  recommendedSteps?: string[];
+  readOnlyCommands?: string[];
+  eventsSummary?: Array<{
+    type: string;
+    reason: string;
+    message: string;
+    count?: number;
+    involvedObject?: string;
+    lastTimestamp?: string;
+  }>;
   evidence: {
     exitCode?: number;
     terminationReason?: string;

@@ -61,6 +61,7 @@ import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import ViewStreamRoundedIcon from '@mui/icons-material/ViewStreamRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
+import RocketLaunchRoundedIcon from '@mui/icons-material/RocketLaunchRounded';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useGitOpsApps,
@@ -76,6 +77,7 @@ import { MONO_FONT_FAMILY } from '../theme/theme';
 import { FluxInspectorDrawer, FluxInspectTarget, FluxResourceKind } from './FluxInspectorDrawer';
 import { FluxImageAutomationCard } from './FluxImageAutomationCard';
 import { FluxDependencyGraph } from './FluxDependencyGraph';
+import { DeployGitOpsAppDialog } from './DeployGitOpsAppDialog';
 
 export interface GitOpsDashboardProps {
   clusterId: string;
@@ -196,6 +198,7 @@ export default function GitOpsDashboard({
 
   // Loading & modal states
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [deployDialogOpen, setDeployDialogOpen] = useState<boolean>(false);
   const [createDialogOpen, setCreateDialogOpen] = useState<boolean>(false);
   const [createSourceSubmitting, setCreateSourceSubmitting] = useState<boolean>(false);
   const [createSourceType, setCreateSourceType] = useState<'GitRepository' | 'OCIRepository' | 'Bucket' | 'HelmRepository'>('GitRepository');
@@ -690,7 +693,7 @@ export default function GitOpsDashboard({
 
           <Button
             size="small"
-            variant="contained"
+            variant="outlined"
             color="primary"
             startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
             onClick={() => setCreateDialogOpen(true)}
@@ -700,10 +703,28 @@ export default function GitOpsDashboard({
               fontWeight: 700,
               borderRadius: 1.5,
               textTransform: 'none',
-              px: 1.4,
+              px: 1.3,
             }}
           >
             Add Source
+          </Button>
+
+          <Button
+            size="small"
+            variant="contained"
+            color="success"
+            startIcon={<RocketLaunchRoundedIcon sx={{ fontSize: 15 }} />}
+            onClick={() => setDeployDialogOpen(true)}
+            sx={{
+              height: 30,
+              fontSize: '0.74rem',
+              fontWeight: 700,
+              borderRadius: 1.5,
+              textTransform: 'none',
+              px: 1.4,
+            }}
+          >
+            Deploy App
           </Button>
 
           {!embedded && onClose && (
@@ -2062,6 +2083,23 @@ export default function GitOpsDashboard({
         autoHideDuration={4000}
         onClose={() => setToastMessage(null)}
         message={toastMessage}
+      />
+
+      <DeployGitOpsAppDialog
+        open={deployDialogOpen}
+        onClose={() => setDeployDialogOpen(false)}
+        clusterId={clusterId}
+        onDeployed={(updatedState) => {
+          queryClient.setQueryData(['fluxClusterState', clusterId], updatedState);
+          queryClient.invalidateQueries({ queryKey: ['fluxClusterState', clusterId] });
+          queryClient.invalidateQueries({ queryKey: ['gitopsApps', clusterId] });
+          queryClient.invalidateQueries({ queryKey: ['auditLogs', clusterId] });
+          const appLabel = updatedState.deployResult?.appName || 'application';
+          const count = updatedState.deployResult?.createdResources?.length || 0;
+          setToastMessage(
+            `Bootstrapped GitOps app "${appLabel}" (${count} Flux resources created & reconciling)`
+          );
+        }}
       />
     </Box>
   );

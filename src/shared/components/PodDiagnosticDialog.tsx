@@ -13,8 +13,8 @@ import {
   IconButton,
   CircularProgress,
   Paper,
-  Divider,
   Alert,
+  Tooltip,
   useTheme,
   alpha,
 } from '@mui/material';
@@ -25,11 +25,14 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineRounded';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
-import TerminalIcon from '@mui/icons-material/Terminal';
 import ArticleIcon from '@mui/icons-material/Article';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import { usePodDiagnosis } from '../api/dashboard.api';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import TerminalIcon from '@mui/icons-material/Terminal';
+import { useResourceDiagnosis } from '../api/dashboard.api';
 import { copyToClipboard } from '../utils/clipboard';
+import { MONO_FONT_FAMILY } from '../theme/theme';
 
 export interface PodDiagnosticDialogProps {
   open: boolean;
@@ -37,10 +40,11 @@ export interface PodDiagnosticDialogProps {
   clusterId: string;
   namespace: string;
   podName: string;
+  resourceType?: 'pod' | 'deployment' | 'cluster';
+  zIndex?: number;
+  onFocus?: () => void;
   onOpenLogs?: (podName: string, namespace: string) => void;
-  onOpenExec?: (podName: string, namespace: string) => void;
-  onApplyFix?: (patchYaml: string, targetWorkload: any) => Promise<void>;
-  onRestartPod?: (podName: string, namespace: string) => Promise<void>;
+  onConfigureAi?: () => void;
 }
 
 export function PodDiagnosticDialog({
@@ -49,52 +53,70 @@ export function PodDiagnosticDialog({
   clusterId,
   namespace,
   podName,
+  resourceType = 'pod',
+  zIndex,
+  onFocus,
   onOpenLogs,
-  onOpenExec,
-  onApplyFix,
-  onRestartPod,
+  onConfigureAi,
 }: PodDiagnosticDialogProps) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
 
-  const [copiedPatch, setCopiedPatch] = useState<boolean>(false);
-  const [applyingFix, setApplyingFix] = useState<boolean>(false);
-  const [fixSuccess, setFixSuccess] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const { data: report, isLoading, error, refetch } = usePodDiagnosis(
+  const { data: report, isLoading, isFetching, error, refetch } = useResourceDiagnosis(
     clusterId,
+    resourceType,
     namespace,
-    open ? podName : null
+    podName,
+    open
   );
 
-  const handleCopyPatch = (text: string) => {
+  const handleCopyText = (id: string, text: string) => {
     copyToClipboard(text);
-    setCopiedPatch(true);
-    setTimeout(() => setCopiedPatch(false), 2000);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
   };
 
-  const handleApply = async () => {
-    if (!report?.suggestedFix.patchYaml || !onApplyFix) return;
-    setApplyingFix(true);
-    try {
-      await onApplyFix(report.suggestedFix.patchYaml, report.suggestedFix.targetWorkload);
-      setFixSuccess('Suggested fix successfully applied to the cluster!');
-      setTimeout(() => setFixSuccess(null), 4000);
-    } catch {
-      // Handled by parent
-    } finally {
-      setApplyingFix(false);
-    }
+  const handleCopyMarkdownReport = () => {
+    if (!report) return;
+    const lines: string[] = [
+      `# NextKube Read-Only Diagnostic Report`,
+      `- **Resource**: ${resourceType.toUpperCase()} \`${report.podName}\` (${report.namespace})`,
+      `- **Severity**: ${report.severity.toUpperCase()} | **Status**: ${report.status}`,
+      `- **Engine**: ${report.analysisEngine === 'llm' ? `LLM (${report.providerName || ''}/${report.modelName || ''})` : 'Deterministic Rules'}`,
+      `- **Analyzed At**: ${report.analyzedAt}`,
+      '',
+      `## Root Cause: ${report.rootCause}`,
+      report.explanation,
+      '',
+      ...(report.keyFindings?.length
+        ? ['## Key Findings', ...report.keyFindings.map((f) => `- ${f}`), '']
+        : []),
+      ...(report.recommendedSteps?.length
+        ? ['## Recommended Operator Verification Steps', ...report.recommendedSteps.map((s, idx) => `${idx + 1}. ${s}`), '']
+        : []),
+      ...(report.readOnlyCommands?.length
+        ? ['## Read-Only kubectl Commands', '```bash', ...report.readOnlyCommands, '```', '']
+        : []),
+      ...(report.suggestedFix?.description
+        ? ['## Advisory Remediation Guidance (Not Auto-Applied)', report.suggestedFix.description, '']
+        : []),
+      ...(report.suggestedFix?.patchYaml
+        ? ['```yaml', report.suggestedFix.patchYaml, '```', '']
+        : []),
+    ];
+    handleCopyText('markdown', lines.join('\n'));
   };
 
   const getSeverityIcon = (sev?: string) => {
     switch (sev) {
       case 'critical':
-        return <ErrorOutlineIcon sx={{ color: '#ef4444', fontSize: 24 }} />;
+        return <ErrorOutlineIcon sx={{ color: '#ef4444', fontSize: 22 }} />;
       case 'warning':
-        return <WarningAmberIcon sx={{ color: '#f59e0b', fontSize: 24 }} />;
+        return <WarningAmberIcon sx={{ color: '#f59e0b', fontSize: 22 }} />;
       default:
-        return <CheckCircleOutlineIcon sx={{ color: '#10b981', fontSize: 24 }} />;
+        return <CheckCircleOutlineIcon sx={{ color: '#10b981', fontSize: 22 }} />;
     }
   };
 
@@ -109,292 +131,421 @@ export function PodDiagnosticDialog({
     }
   };
 
+  const resourceLabel =
+    resourceType === 'deployment'
+      ? 'Deployment'
+      : resourceType === 'cluster'
+      ? 'Cluster Events'
+      : 'Pod';
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      onMouseDown={onFocus}
       maxWidth="md"
       fullWidth
+      sx={zIndex ? { zIndex } : undefined}
       slotProps={{
         paper: {
           sx: {
-            borderRadius: 3,
-            bgcolor: isDark ? '#0f172a' : '#ffffff',
-            backgroundImage: 'none',
-            boxShadow: '0 24px 48px rgba(0,0,0,0.5)',
+            borderRadius: 2.5,
+            bgcolor: isDark ? '#0b0f19' : '#ffffff',
             border: `1px solid ${theme.palette.divider}`,
-            overflow: 'hidden',
+            boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
           },
         },
       }}
     >
-      {/* DIALOG HEADER */}
       <DialogTitle
         sx={{
-          p: 2.5,
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1,
+          pb: 1.5,
           borderBottom: `1px solid ${theme.palette.divider}`,
-          bgcolor: isDark ? 'rgba(30, 41, 59, 0.4)' : 'rgba(248, 250, 252, 0.8)',
+          bgcolor: isDark ? '#0f1422' : '#f8fafc',
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
           <Box
             sx={{
-              width: 38,
-              height: 38,
-              borderRadius: 2,
-              bgcolor: isDark ? 'rgba(139, 92, 246, 0.2)' : 'rgba(139, 92, 246, 0.12)',
+              p: 0.9,
+              borderRadius: 1.75,
+              bgcolor: alpha('#8b5cf6', 0.14),
               color: '#8b5cf6',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
             }}
           >
-            <AutoAwesomeIcon sx={{ fontSize: 22 }} />
+            <AutoAwesomeIcon sx={{ fontSize: 21 }} />
           </Box>
           <Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-                AI Pod Root-Cause Diagnostic
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, flexWrap: 'wrap' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+                AI {resourceLabel} Diagnostics
               </Typography>
               <Chip
                 size="small"
-                label="Automated SRE"
-                sx={{
-                  height: 20,
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  bgcolor: 'rgba(139, 92, 246, 0.15)',
-                  color: '#8b5cf6',
-                }}
+                color="success"
+                variant="outlined"
+                icon={<LockOutlinedIcon sx={{ fontSize: 13 }} />}
+                label="Read-Only Analysis"
+                sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700 }}
               />
+              {report && (
+                <Chip
+                  size="small"
+                  color={report.analysisEngine === 'llm' ? 'secondary' : 'default'}
+                  label={
+                    report.analysisEngine === 'llm'
+                      ? `LLM: ${report.providerName || 'BYOK'} · ${report.modelName || 'model'}`
+                      : 'Engine: Deterministic Rules'
+                  }
+                  sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700 }}
+                />
+              )}
             </Box>
-            <Typography variant="caption" color="text.secondary">
-              Intelligent anomaly triage for {podName} ({namespace})
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: MONO_FONT_FAMILY }}>
+              {namespace} / {podName}
             </Typography>
           </Box>
         </Box>
 
-        <IconButton size="small" onClick={onClose}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+          {onConfigureAi && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<SettingsRoundedIcon sx={{ fontSize: 15 }} />}
+              onClick={onConfigureAi}
+              sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', borderRadius: 1.5 }}
+            >
+              Configure LLM
+            </Button>
+          )}
+          <Tooltip title="Re-run Read-Only Diagnosis">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Re-run read-only diagnosis"
+                disabled={isFetching}
+                onClick={() => refetch()}
+              >
+                <RefreshRoundedIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <IconButton size="small" aria-label="Close diagnostic report" onClick={onClose}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
       </DialogTitle>
 
-      {/* DIALOG CONTENT */}
-      <DialogContent sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-        {isLoading && (
-          <Box sx={{ py: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-            <CircularProgress size={40} sx={{ color: '#8b5cf6' }} />
-            <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-              Analyzing pod conditions, events, and container logs...
+      <DialogContent sx={{ p: 3 }}>
+        {isLoading ? (
+          <Box sx={{ py: 6, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            <CircularProgress color="secondary" size={38} />
+            <Typography variant="body2" color="text.secondary">
+              Inspecting live Kubernetes events, resource telemetry, and redacted logs...
             </Typography>
           </Box>
-        )}
-
-        {error && (
+        ) : error ? (
           <Alert severity="error" sx={{ borderRadius: 2 }}>
-            Failed to complete diagnostic: {(error as Error).message}
+            Failed to run diagnostic analysis: {(error as Error).message}
           </Alert>
-        )}
+        ) : report ? (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+            <Alert severity="info" icon={<LockOutlinedIcon fontSize="small" />} sx={{ borderRadius: 2 }}>
+              {report.readOnlyNotice ||
+                'Strictly Read-Only Mode: This report provides root-cause insights and advisory recommendations without modifying cluster state.'}
+            </Alert>
 
-        {fixSuccess && (
-          <Alert severity="success" sx={{ borderRadius: 2 }}>
-            {fixSuccess}
-          </Alert>
-        )}
+            {report.llmWarning && (
+              <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                {report.llmWarning}
+              </Alert>
+            )}
 
-        {report && (
-          <>
-            {/* ROOT CAUSE SUMMARY CARD */}
+            {/* Root Cause Banner */}
             <Paper
               elevation={0}
               sx={{
-                p: 2.5,
-                borderRadius: 2.5,
-                border: `1.5px solid ${alpha(getSeverityColor(report.severity), 0.35)}`,
-                bgcolor: isDark
-                  ? alpha(getSeverityColor(report.severity), 0.08)
-                  : alpha(getSeverityColor(report.severity), 0.04),
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 1.5,
+                p: 2.25,
+                borderRadius: 2,
+                border: `1px solid ${alpha(getSeverityColor(report.severity), 0.35)}`,
+                bgcolor: alpha(getSeverityColor(report.severity), 0.06),
               }}
             >
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flex: 1 }}>
                   {getSeverityIcon(report.severity)}
-                  <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.05rem' }}>
-                    {report.rootCause}
-                  </Typography>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 800, color: getSeverityColor(report.severity), lineHeight: 1.25 }}>
+                      {report.rootCause}
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 0.75, color: 'text.primary', lineHeight: 1.55 }}>
+                      {report.explanation}
+                    </Typography>
+                  </Box>
                 </Box>
                 <Chip
                   size="small"
-                  label={report.severity.toUpperCase()}
+                  label={report.status}
                   sx={{
                     fontWeight: 800,
-                    fontSize: '0.68rem',
-                    bgcolor: alpha(getSeverityColor(report.severity), 0.2),
+                    fontFamily: MONO_FONT_FAMILY,
+                    fontSize: '0.72rem',
+                    bgcolor: alpha(getSeverityColor(report.severity), 0.14),
                     color: getSeverityColor(report.severity),
                   }}
                 />
               </Box>
-
-              <Typography variant="body2" sx={{ lineHeight: 1.6, color: 'text.primary' }}>
-                {report.explanation}
-              </Typography>
             </Paper>
 
-            {/* DIAGNOSTIC EVIDENCE GRID */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2 }}>
-              <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', color: 'text.secondary', letterSpacing: 0.5 }}>
-                Triage Evidence & Telemetry
-              </Typography>
-
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Typography variant="caption" color="text.secondary">Container & Exit Code</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.5, fontFamily: 'monospace' }}>
-                    {report.evidence.containerName} · Exit Code: {report.evidence.exitCode ?? 'N/A'}
-                  </Typography>
-                </Paper>
-
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Typography variant="caption" color="text.secondary">Termination Reason</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.5 }}>
-                    {report.evidence.terminationReason || 'Active / None'}
-                  </Typography>
-                </Paper>
-
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Typography variant="caption" color="text.secondary">Configured Memory Limit</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.5, fontFamily: 'monospace' }}>
-                    {report.evidence.memoryLimit || 'unlimited'}
-                  </Typography>
-                </Paper>
-
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Typography variant="caption" color="text.secondary">Restart Count</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.5 }}>
-                    {report.evidence.restartCount ?? 0} restarts
-                  </Typography>
-                </Paper>
+            {/* Key Findings */}
+            {report.keyFindings && report.keyFindings.length > 0 && (
+              <Box>
+                <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'text.secondary' }}>
+                  Observed Findings
+                </Typography>
+                <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.25, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  {report.keyFindings.map((finding, i) => (
+                    <Typography key={i} component="li" variant="body2" sx={{ color: 'text.primary', fontSize: '0.84rem' }}>
+                      {finding}
+                    </Typography>
+                  ))}
+                </Box>
               </Box>
+            )}
 
-              {/* Warning Event callout */}
-              {report.evidence.failedEvent && (
-                <Paper
-                  variant="outlined"
-                  sx={{
-                    p: 1.5,
-                    borderRadius: 2,
-                    borderColor: 'warning.main',
-                    bgcolor: isDark ? 'rgba(245, 158, 11, 0.05)' : 'rgba(245, 158, 11, 0.03)',
-                  }}
-                >
-                  <Typography variant="caption" sx={{ fontWeight: 700, color: 'warning.main', display: 'block', mb: 0.5 }}>
-                    Kubernetes Event Warning:
-                  </Typography>
-                  <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                    {report.evidence.failedEvent}
-                  </Typography>
-                </Paper>
-              )}
-
-              {/* Relevant Log Snippet */}
-              {report.evidence.relevantLogSnippet && (
-                <Box sx={{ mt: 1 }}>
-                  <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', display: 'block', mb: 0.5 }}>
-                    Log Snippet around Failure:
-                  </Typography>
-                  <Box
+            {/* Telemetry Evidence Chips */}
+            {(report.evidence.containerName ||
+              report.evidence.exitCode !== undefined ||
+              report.evidence.restartCount !== undefined ||
+              report.evidence.memoryLimit ||
+              report.evidence.failedEvent) && (
+              <Box>
+                <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'text.secondary' }}>
+                  Technical Evidence
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 0.85 }}>
+                  {report.evidence.containerName && (
+                    <Chip size="small" label={`Container: ${report.evidence.containerName}`} variant="outlined" sx={{ fontSize: '0.74rem' }} />
+                  )}
+                  {report.evidence.exitCode !== undefined && (
+                    <Chip size="small" color="error" label={`Exit Code: ${report.evidence.exitCode}`} variant="outlined" sx={{ fontSize: '0.74rem' }} />
+                  )}
+                  {report.evidence.restartCount !== undefined && (
+                    <Chip size="small" color="warning" label={`Restarts: ${report.evidence.restartCount}`} variant="outlined" sx={{ fontSize: '0.74rem' }} />
+                  )}
+                  {report.evidence.memoryLimit && (
+                    <Chip size="small" label={`Memory Limit: ${report.evidence.memoryLimit}`} variant="outlined" sx={{ fontSize: '0.74rem' }} />
+                  )}
+                  {report.evidence.cpuLimit && (
+                    <Chip size="small" label={`CPU Limit: ${report.evidence.cpuLimit}`} variant="outlined" sx={{ fontSize: '0.74rem' }} />
+                  )}
+                </Box>
+                {report.evidence.relevantLogSnippet && (
+                  <Paper
+                    elevation={0}
                     sx={{
+                      mt: 1.25,
                       p: 1.5,
-                      borderRadius: 2,
-                      bgcolor: '#090d16',
-                      color: '#e2e8f0',
-                      fontFamily: 'monospace',
-                      fontSize: '0.75rem',
-                      lineHeight: 1.5,
-                      overflowX: 'auto',
+                      borderRadius: 1.5,
+                      bgcolor: isDark ? '#060911' : '#f1f5f9',
+                      border: `1px solid ${theme.palette.divider}`,
+                      fontFamily: MONO_FONT_FAMILY,
+                      fontSize: '0.74rem',
+                      maxHeight: 160,
+                      overflowY: 'auto',
                       whiteSpace: 'pre-wrap',
-                      border: '1px solid rgba(255,255,255,0.08)',
+                      color: isDark ? '#cbd5e1' : '#334155',
                     }}
                   >
                     {report.evidence.relevantLogSnippet}
-                  </Box>
-                </Box>
-              )}
-            </Box>
-
-            <Divider />
-
-            {/* SUGGESTED ACTION & 1-CLICK REMEDIATION */}
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                  Recommended Remediation
-                </Typography>
-                {report.suggestedFix.patchYaml && (
-                  <Button
-                    size="small"
-                    variant="text"
-                    startIcon={copiedPatch ? <CheckIcon fontSize="small" /> : <ContentCopyIcon fontSize="small" />}
-                    onClick={() => handleCopyPatch(report.suggestedFix.patchYaml!)}
-                  >
-                    {copiedPatch ? 'Copied' : 'Copy Patch'}
-                  </Button>
+                  </Paper>
                 )}
               </Box>
+            )}
 
-              <Alert
-                severity="info"
-                icon={<AutoAwesomeIcon sx={{ color: '#8b5cf6' }} />}
-                sx={{
-                  borderRadius: 2,
-                  bgcolor: isDark ? 'rgba(139, 92, 246, 0.08)' : 'rgba(139, 92, 246, 0.05)',
-                  borderColor: alpha('#8b5cf6', 0.2),
-                }}
-              >
-                {report.suggestedFix.description}
-              </Alert>
-
-              {report.suggestedFix.patchYaml && (
+            {/* Live Kubernetes Events */}
+            {report.eventsSummary && report.eventsSummary.length > 0 && (
+              <Box>
+                <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'text.secondary' }}>
+                  Recent Cluster Events ({report.eventsSummary.length})
+                </Typography>
                 <Box
                   sx={{
-                    p: 1.5,
-                    borderRadius: 2,
-                    bgcolor: '#090d16',
-                    color: '#38bdf8',
-                    fontFamily: 'monospace',
-                    fontSize: '0.75rem',
-                    lineHeight: 1.5,
-                    overflowX: 'auto',
-                    whiteSpace: 'pre',
-                    border: '1px solid rgba(56, 189, 248, 0.2)',
+                    mt: 0.85,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.75,
+                    maxHeight: 200,
+                    overflowY: 'auto',
                   }}
                 >
-                  {report.suggestedFix.patchYaml}
+                  {report.eventsSummary.map((ev, idx) => (
+                    <Paper
+                      key={idx}
+                      elevation={0}
+                      sx={{
+                        p: 1.15,
+                        borderRadius: 1.5,
+                        border: `1px solid ${theme.palette.divider}`,
+                        bgcolor: isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc',
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mb: 0.4 }}>
+                        <Chip
+                          size="small"
+                          color={ev.type === 'Warning' ? 'warning' : 'default'}
+                          label={ev.reason}
+                          sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700 }}
+                        />
+                        {ev.involvedObject && (
+                          <Typography variant="caption" sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 700 }}>
+                            {ev.involvedObject}
+                          </Typography>
+                        )}
+                        {ev.count && ev.count > 1 && (
+                          <Chip size="small" variant="outlined" label={`x${ev.count}`} sx={{ height: 20, fontSize: '0.7rem' }} />
+                        )}
+                      </Box>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.45 }}>
+                        {ev.message}
+                      </Typography>
+                    </Paper>
+                  ))}
                 </Box>
-              )}
+              </Box>
+            )}
+
+            {/* Read-Only Inspection Commands */}
+            {report.readOnlyCommands && report.readOnlyCommands.length > 0 && (
+              <Box>
+                <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'text.secondary' }}>
+                  Read-Only Verification Commands
+                </Typography>
+                <Box sx={{ mt: 0.85, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                  {report.readOnlyCommands.map((cmd, idx) => (
+                    <Paper
+                      key={idx}
+                      elevation={0}
+                      sx={{
+                        px: 1.25,
+                        py: 0.65,
+                        borderRadius: 1.5,
+                        border: `1px solid ${theme.palette.divider}`,
+                        bgcolor: isDark ? '#060911' : '#f1f5f9',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, minWidth: 0 }}>
+                        <TerminalIcon sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }} />
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            fontFamily: MONO_FONT_FAMILY,
+                            fontSize: '0.75rem',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {cmd}
+                        </Typography>
+                      </Box>
+                      <IconButton
+                        size="small"
+                        aria-label={`Copy command ${cmd}`}
+                        onClick={() => handleCopyText(`cmd-${idx}`, cmd)}
+                      >
+                        {copiedId === `cmd-${idx}` ? <CheckIcon sx={{ fontSize: 15, color: 'success.main' }} /> : <ContentCopyIcon sx={{ fontSize: 15 }} />}
+                      </IconButton>
+                    </Paper>
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {/* Recommended Operator Steps + Advisory Guidance */}
+            <Box>
+              <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'text.secondary' }}>
+                Advisory Remediation Guidance (Review Only)
+              </Typography>
+              <Paper
+                elevation={0}
+                sx={{
+                  mt: 0.85,
+                  p: 2,
+                  borderRadius: 2,
+                  border: `1px solid ${theme.palette.divider}`,
+                  bgcolor: isDark ? alpha('#3b82f6', 0.05) : alpha('#3b82f6', 0.03),
+                }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {report.suggestedFix.description}
+                </Typography>
+
+                {report.recommendedSteps && report.recommendedSteps.length > 0 && (
+                  <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.25, display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                    {report.recommendedSteps.map((step, idx) => (
+                      <Typography key={idx} component="li" variant="body2" color="text.secondary" sx={{ fontSize: '0.82rem' }}>
+                        {step}
+                      </Typography>
+                    ))}
+                  </Box>
+                )}
+
+                {report.suggestedFix.patchYaml && (
+                  <Box sx={{ mt: 1.5, position: 'relative' }}>
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        bgcolor: isDark ? '#060911' : '#f1f5f9',
+                        border: `1px solid ${theme.palette.divider}`,
+                        fontFamily: MONO_FONT_FAMILY,
+                        fontSize: '0.74rem',
+                        overflowX: 'auto',
+                        whiteSpace: 'pre',
+                        color: isDark ? '#e2e8f0' : '#0f172a',
+                      }}
+                    >
+                      {report.suggestedFix.patchYaml}
+                    </Paper>
+                    <Tooltip title="Copy Advisory YAML">
+                      <IconButton
+                        size="small"
+                        aria-label="Copy advisory YAML"
+                        onClick={() => handleCopyText('yaml', report.suggestedFix.patchYaml!)}
+                        sx={{
+                          position: 'absolute',
+                          top: 8,
+                          right: 8,
+                          bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                        }}
+                      >
+                        {copiedId === 'yaml' ? <CheckIcon fontSize="small" color="success" /> : <ContentCopyIcon fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                )}
+              </Paper>
             </Box>
-          </>
-        )}
+          </Box>
+        ) : null}
       </DialogContent>
 
-      {/* DIALOG ACTIONS */}
-      <DialogActions
-        sx={{
-          p: 2.5,
-          borderTop: `1px solid ${theme.palette.divider}`,
-          bgcolor: isDark ? 'rgba(30, 41, 59, 0.4)' : 'rgba(248, 250, 252, 0.8)',
-          display: 'flex',
-          justifyContent: 'space-between',
-        }}
-      >
+      <DialogActions sx={{ px: 3, py: 2, borderTop: `1px solid ${theme.palette.divider}`, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          {onOpenLogs && (
+          {resourceType === 'pod' && onOpenLogs && (
             <Button
               size="small"
               variant="outlined"
@@ -403,59 +554,32 @@ export function PodDiagnosticDialog({
                 onClose();
                 onOpenLogs(podName, namespace);
               }}
+              sx={{ textTransform: 'none', fontWeight: 700 }}
             >
-              Full Logs
+              Inspect Container Logs
             </Button>
           )}
-          {onOpenExec && (
+          {report && (
             <Button
               size="small"
               variant="outlined"
-              startIcon={<TerminalIcon />}
-              onClick={() => {
-                onClose();
-                onOpenExec(podName, namespace);
-              }}
+              startIcon={copiedId === 'markdown' ? <CheckIcon color="success" /> : <ContentCopyIcon />}
+              onClick={handleCopyMarkdownReport}
+              sx={{ textTransform: 'none', fontWeight: 700 }}
             >
-              Exec Shell
-            </Button>
-          )}
-          {onRestartPod && (
-            <Button
-              size="small"
-              variant="outlined"
-              color="warning"
-              startIcon={<RestartAltIcon />}
-              onClick={() => onRestartPod(podName, namespace)}
-            >
-              Restart Pod
+              {copiedId === 'markdown' ? 'Copied Report' : 'Copy Report (Markdown)'}
             </Button>
           )}
         </Box>
 
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button size="small" variant="outlined" onClick={() => refetch()}>
-            Re-Analyze
-          </Button>
-          {report?.suggestedFix.patchYaml && onApplyFix && (
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<AutoAwesomeIcon />}
-              disabled={applyingFix}
-              onClick={handleApply}
-              sx={{
-                bgcolor: '#8b5cf6',
-                '&:hover': { bgcolor: '#7c3aed' },
-              }}
-            >
-              {applyingFix ? 'Applying Fix...' : 'Apply Fix to Workload'}
-            </Button>
-          )}
-          <Button size="small" variant="contained" onClick={onClose}>
-            Close Diagnosis
-          </Button>
-        </Box>
+        <Button
+          onClick={onClose}
+          variant="contained"
+          color="primary"
+          sx={{ textTransform: 'none', fontWeight: 700 }}
+        >
+          Close
+        </Button>
       </DialogActions>
     </Dialog>
   );

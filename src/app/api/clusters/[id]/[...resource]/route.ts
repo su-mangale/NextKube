@@ -40,7 +40,6 @@ import {
   fetchResourceYamlContent,
   applyManifestYaml,
   fetchClusterTopology,
-  diagnosePodResource,
   fetchHelmCatalog,
   installHelmChart,
   fetchWorkloadRolloutHistory,
@@ -72,7 +71,13 @@ import {
   reconcileFluxResource,
   toggleSuspendFluxResource,
   createFluxSource,
+  deployFluxApplication,
 } from '@/server/gitops';
+import {
+  diagnosePodWithAi,
+  diagnoseDeploymentWithAi,
+  diagnoseClusterEventsWithAi,
+} from '@/server/ai-diagnostics';
 import { AUTH_COOKIE_NAME, verifySessionToken } from '@/server/jwt';
 
 async function extractUser(req: NextRequest): Promise<string> {
@@ -124,9 +129,14 @@ export async function GET(
 
     const segment0 = resource[0]?.toLowerCase();
 
-    // 0. Cluster Health & Audit Logs
+    // 0. Cluster Health, Cluster Events AI Diagnosis & Audit Logs
     if (segment0 === 'health') {
       const report = await evaluateClusterHealth(clusterId);
+      return NextResponse.json(report);
+    }
+
+    if (segment0 === 'diagnose') {
+      const report = await diagnoseClusterEventsWithAi(clusterId, namespace);
       return NextResponse.json(report);
     }
 
@@ -177,10 +187,10 @@ export async function GET(
 
     // 2. Pods
     if (segment0 === 'pods') {
-      // Subpath: /pods/[name]/diagnose (AI-Powered Root-Cause Analysis)
+      // Subpath: /pods/[name]/diagnose (Read-Only AI-Powered Root-Cause Analysis)
       if (resource.length >= 3 && resource[2] === 'diagnose') {
         const podName = resource[1];
-        const report = await diagnosePodResource(clusterId, namespace || 'default', podName);
+        const report = await diagnosePodWithAi(clusterId, namespace || 'default', podName);
         return NextResponse.json(report);
       }
       // Subpath: /pods/[name]/logs
@@ -203,6 +213,12 @@ export async function GET(
 
     // 3. Deployments
     if (segment0 === 'deployments') {
+      // Subpath: /deployments/[name]/diagnose (Read-Only AI-Powered Root-Cause Analysis)
+      if (resource.length >= 3 && resource[2] === 'diagnose') {
+        const depName = resource[1];
+        const report = await diagnoseDeploymentWithAi(clusterId, namespace || 'default', depName);
+        return NextResponse.json(report);
+      }
       // Subpath: /deployments/[name]/logs
       if (resource.length >= 3 && resource[2] === 'logs') {
         const depName = resource[1];
@@ -643,6 +659,37 @@ export async function POST(
           }
           const updatedState = await getFluxClusterState(clusterId);
           return NextResponse.json(updatedState);
+        }
+        if (fluxAction === 'deploy-app') {
+          const deployRes = await deployFluxApplication(clusterId, body);
+          const safeSourceType = body?.sourceType || 'GitRepository';
+          await logAudit(req, user, {
+            clusterId,
+            action: 'CUSTOM_OPERATION',
+            resourceType: 'Kustomization',
+            resourceName: deployRes.appName || body?.name || 'gitops-app',
+            namespace: deployRes.fluxNamespace || body?.fluxNamespace || 'flux-system',
+            details: deployRes.success
+              ? `Bootstrapped GitOps application (${deployRes.appName}) from ${safeSourceType} path "${body?.path || './deploy'}" (${deployRes.createdResources?.length || 0} resources)`
+              : `Failed bootstrapping GitOps application (${body?.name || 'unknown'}): ${deployRes.error}`,
+            status: deployRes.success ? 'SUCCESS' : 'FAILED',
+            errorMessage: deployRes.error,
+          });
+          if (!deployRes.success) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: deployRes.error,
+                createdResources: deployRes.createdResources || [],
+              },
+              { status: 400 }
+            );
+          }
+          const updatedState = await getFluxClusterState(clusterId);
+          return NextResponse.json({
+            ...updatedState,
+            deployResult: deployRes,
+          });
         }
       }
       if (subAction === 'sync') {

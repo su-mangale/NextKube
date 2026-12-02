@@ -292,6 +292,45 @@ export interface CreateFluxSourceInput {
   interval?: string;
 }
 
+export interface DeployFluxApplicationInput {
+  name: string;
+  fluxNamespace?: string;
+  targetNamespace?: string;
+  createNamespaces?: boolean;
+  sourceType?: 'GitRepository' | 'OCIRepository' | 'Bucket';
+  sourceUrl: string;
+  branchOrTag?: string;
+  path: string;
+  interval?: string;
+  prune?: boolean;
+  wait?: boolean;
+  force?: boolean;
+  gitAuth?: {
+    username?: string;
+    token?: string;
+    secretName?: string;
+  };
+  imageAutomation?: {
+    enabled: boolean;
+    imageRepository: string;
+    imageInterval?: string;
+    policyType?: 'semver' | 'alphabetical' | 'numerical';
+    policyPattern?: string;
+    gitBranch?: string;
+    commitAuthorName?: string;
+    commitAuthorEmail?: string;
+  };
+}
+
+export interface DeployFluxApplicationResult {
+  success: boolean;
+  error?: string;
+  appName?: string;
+  fluxNamespace?: string;
+  targetNamespace?: string;
+  createdResources?: Array<{ kind: string; name: string; namespace: string; action: 'created' | 'updated' | 'reused' }>;
+}
+
 interface CrdSpec {
   group: string;
   versions: string[];
@@ -1221,6 +1260,417 @@ export async function createFluxSource(
   }
 
   return { success: false, error: lastError };
+}
+
+function sanitizeK8sName(raw: string, fallback = 'flux-app'): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63);
+  return cleaned || fallback;
+}
+
+async function ensureNamespace(
+  coreApi: k8s.CoreV1Api,
+  namespace: string
+): Promise<'created' | 'reused'> {
+  try {
+    await withTimeout(coreApi.readNamespace({ name: namespace }), `read Namespace ${namespace}`);
+    return 'reused';
+  } catch (err: any) {
+    if (getHttpCode(err) !== 404) {
+      throw err;
+    }
+  }
+
+  try {
+    await withTimeout(
+      coreApi.createNamespace({
+        body: {
+          apiVersion: 'v1',
+          kind: 'Namespace',
+          metadata: {
+            name: namespace,
+            labels: {
+              'app.kubernetes.io/managed-by': 'nextkube-gitops',
+            },
+          },
+        },
+      }),
+      `create Namespace ${namespace}`
+    );
+    return 'created';
+  } catch (err: any) {
+    if (getHttpCode(err) === 409) {
+      return 'reused';
+    }
+    throw err;
+  }
+}
+
+async function upsertGitAuthSecret(
+  coreApi: k8s.CoreV1Api,
+  namespace: string,
+  secretName: string,
+  username: string,
+  token: string
+): Promise<'created' | 'updated'> {
+  const secretBody: k8s.V1Secret = {
+    apiVersion: 'v1',
+    kind: 'Secret',
+    type: 'Opaque',
+    metadata: {
+      name: secretName,
+      namespace,
+      labels: {
+        'app.kubernetes.io/managed-by': 'nextkube-gitops',
+      },
+    },
+    stringData: {
+      username: username.trim() || 'x-access-token',
+      password: token,
+    },
+  };
+
+  try {
+    await withTimeout(
+      coreApi.createNamespacedSecret({ namespace, body: secretBody }),
+      `create Secret ${namespace}/${secretName}`
+    );
+    return 'created';
+  } catch (err: any) {
+    if (getHttpCode(err) !== 409) {
+      throw err;
+    }
+    await withTimeout(
+      coreApi.replaceNamespacedSecret({
+        name: secretName,
+        namespace,
+        body: secretBody,
+      }),
+      `replace Secret ${namespace}/${secretName}`
+    );
+    return 'updated';
+  }
+}
+
+async function upsertFluxCustomResource(
+  customApi: k8s.CustomObjectsApi,
+  specDef: CrdSpec,
+  namespace: string,
+  name: string,
+  specBody: Record<string, any>
+): Promise<{ action: 'created' | 'updated'; version: string }> {
+  let lastError: any = new Error(`FluxCD CRD ${specDef.apiKind} not installed on cluster.`);
+
+  for (const version of specDef.versions) {
+    try {
+      await withTimeout(
+        customApi.createNamespacedCustomObject({
+          group: specDef.group,
+          version,
+          namespace,
+          plural: specDef.plural,
+          body: {
+            apiVersion: `${specDef.group}/${version}`,
+            kind: specDef.apiKind,
+            metadata: {
+              name,
+              namespace,
+              labels: {
+                'app.kubernetes.io/managed-by': 'nextkube-gitops',
+                'app.kubernetes.io/name': name,
+              },
+            },
+            spec: specBody,
+          },
+        }),
+        `create ${specDef.apiKind} ${namespace}/${name}`
+      );
+      return { action: 'created', version };
+    } catch (err: any) {
+      const code = getHttpCode(err);
+      if (code === 409) {
+        await withTimeout(
+          customApi.patchNamespacedCustomObject(
+            {
+              group: specDef.group,
+              version,
+              namespace,
+              plural: specDef.plural,
+              name,
+              body: { spec: specBody },
+            },
+            k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch)
+          ),
+          `patch ${specDef.apiKind} ${namespace}/${name}`
+        );
+        return { action: 'updated', version };
+      }
+      lastError = err;
+      if (code === 404) continue;
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+export async function deployFluxApplication(
+  clusterId: string,
+  input: DeployFluxApplicationInput
+): Promise<DeployFluxApplicationResult> {
+  const clients = getClusterApiClients(clusterId);
+  if (!clients) {
+    return { success: false, error: `No active Kubernetes connection for cluster "${clusterId}".` };
+  }
+
+  const rawName = input.name?.trim();
+  const sourceUrl = input.sourceUrl?.trim();
+  if (!rawName || !sourceUrl) {
+    return { success: false, error: 'Application name and Source URL are required.' };
+  }
+
+  const appName = sanitizeK8sName(rawName);
+  const fluxNamespace = sanitizeK8sName(input.fluxNamespace || 'flux-system', 'flux-system');
+  const targetNamespace = input.targetNamespace?.trim()
+    ? sanitizeK8sName(input.targetNamespace)
+    : undefined;
+  const sourceType = input.sourceType || 'GitRepository';
+  const branchOrTag = input.branchOrTag?.trim() || (sourceType === 'OCIRepository' ? 'latest' : 'main');
+  const interval = input.interval?.trim() || '1m';
+  const manifestPath = input.path?.trim() || './deploy';
+  const normalizedPath =
+    manifestPath === '.' || manifestPath.startsWith('./') || manifestPath.startsWith('/')
+      ? manifestPath
+      : `./${manifestPath}`;
+
+  const createdResources: DeployFluxApplicationResult['createdResources'] = [];
+
+  try {
+    const fluxNsAction = await ensureNamespace(clients.coreApi, fluxNamespace);
+    createdResources.push({ kind: 'Namespace', name: fluxNamespace, namespace: fluxNamespace, action: fluxNsAction });
+
+    if (input.createNamespaces && targetNamespace && targetNamespace !== fluxNamespace) {
+      const targetNsAction = await ensureNamespace(clients.coreApi, targetNamespace);
+      createdResources.push({
+        kind: 'Namespace',
+        name: targetNamespace,
+        namespace: targetNamespace,
+        action: targetNsAction,
+      });
+    }
+
+    let secretRefName: string | undefined;
+    if (input.gitAuth?.token?.trim()) {
+      secretRefName = sanitizeK8sName(input.gitAuth.secretName || `${appName}-git-auth`);
+      const secretAction = await upsertGitAuthSecret(
+        clients.coreApi,
+        fluxNamespace,
+        secretRefName,
+        input.gitAuth.username || 'x-access-token',
+        input.gitAuth.token
+      );
+      createdResources.push({
+        kind: 'Secret',
+        name: secretRefName,
+        namespace: fluxNamespace,
+        action: secretAction,
+      });
+    } else if (input.gitAuth?.secretName?.trim()) {
+      secretRefName = sanitizeK8sName(input.gitAuth.secretName);
+    }
+
+    const sourceSpecDef = FLUX_CRD_SPECS[sourceType];
+    if (!sourceSpecDef) {
+      return { success: false, error: `Unsupported source type: ${sourceType}` };
+    }
+
+    let sourceSpecBody: Record<string, any>;
+    if (sourceType === 'GitRepository') {
+      sourceSpecBody = {
+        interval,
+        url: sourceUrl,
+        ref: { branch: branchOrTag },
+        ...(secretRefName ? { secretRef: { name: secretRefName } } : {}),
+      };
+    } else if (sourceType === 'OCIRepository') {
+      sourceSpecBody = {
+        interval,
+        url: sourceUrl,
+        ref: { tag: branchOrTag },
+        ...(secretRefName ? { secretRef: { name: secretRefName } } : {}),
+      };
+    } else {
+      const slashIdx = sourceUrl.indexOf('/');
+      const endpoint = slashIdx > -1 ? sourceUrl.slice(0, slashIdx) : sourceUrl;
+      const bucketName = slashIdx > -1 ? sourceUrl.slice(slashIdx + 1) : appName;
+      sourceSpecBody = {
+        interval,
+        provider: 'generic',
+        endpoint,
+        bucketName,
+        ...(secretRefName ? { secretRef: { name: secretRefName } } : {}),
+      };
+    }
+
+    const sourceRes = await upsertFluxCustomResource(
+      clients.customApi,
+      sourceSpecDef,
+      fluxNamespace,
+      appName,
+      sourceSpecBody
+    );
+    createdResources.push({
+      kind: sourceType,
+      name: appName,
+      namespace: fluxNamespace,
+      action: sourceRes.action,
+    });
+
+    const ksSpecBody: Record<string, any> = {
+      interval,
+      path: normalizedPath,
+      prune: input.prune ?? true,
+      wait: input.wait ?? true,
+      force: input.force ?? false,
+      timeout: '5m',
+      sourceRef: {
+        kind: sourceType,
+        name: appName,
+        namespace: fluxNamespace,
+      },
+      ...(targetNamespace ? { targetNamespace } : {}),
+    };
+
+    const ksRes = await upsertFluxCustomResource(
+      clients.customApi,
+      FLUX_CRD_SPECS.Kustomization,
+      fluxNamespace,
+      appName,
+      ksSpecBody
+    );
+    createdResources.push({
+      kind: 'Kustomization',
+      name: appName,
+      namespace: fluxNamespace,
+      action: ksRes.action,
+    });
+
+    if (
+      sourceType === 'GitRepository' &&
+      input.imageAutomation?.enabled &&
+      input.imageAutomation.imageRepository?.trim()
+    ) {
+      const imgInterval = input.imageAutomation.imageInterval?.trim() || '2m';
+      const imgRepoAction = await upsertFluxCustomResource(
+        clients.customApi,
+        FLUX_CRD_SPECS.ImageRepository,
+        fluxNamespace,
+        appName,
+        {
+          image: input.imageAutomation.imageRepository.trim(),
+          interval: imgInterval,
+        }
+      );
+      createdResources.push({
+        kind: 'ImageRepository',
+        name: appName,
+        namespace: fluxNamespace,
+        action: imgRepoAction.action,
+      });
+
+      const policyType = input.imageAutomation.policyType || 'semver';
+      const policyPattern = input.imageAutomation.policyPattern?.trim();
+      const policySpec: Record<string, any> = {
+        imageRepositoryRef: { name: appName },
+        policy:
+          policyType === 'alphabetical'
+            ? { alphabetical: { order: policyPattern === 'asc' ? 'asc' : 'desc' } }
+            : policyType === 'numerical'
+            ? { numerical: { order: policyPattern === 'asc' ? 'asc' : 'desc' } }
+            : { semver: { range: policyPattern || '>=0.0.0' } },
+      };
+
+      const imgPolicyAction = await upsertFluxCustomResource(
+        clients.customApi,
+        FLUX_CRD_SPECS.ImagePolicy,
+        fluxNamespace,
+        appName,
+        policySpec
+      );
+      createdResources.push({
+        kind: 'ImagePolicy',
+        name: appName,
+        namespace: fluxNamespace,
+        action: imgPolicyAction.action,
+      });
+
+      const gitBranch = input.imageAutomation.gitBranch?.trim() || branchOrTag;
+      const updateAutoAction = await upsertFluxCustomResource(
+        clients.customApi,
+        FLUX_CRD_SPECS.ImageUpdateAutomation,
+        fluxNamespace,
+        appName,
+        {
+          interval: imgInterval,
+          sourceRef: {
+            kind: 'GitRepository',
+            name: appName,
+          },
+          git: {
+            checkout: {
+              ref: { branch: gitBranch },
+            },
+            commit: {
+              author: {
+                name: input.imageAutomation.commitAuthorName?.trim() || 'fluxcdbot',
+                email:
+                  input.imageAutomation.commitAuthorEmail?.trim() ||
+                  'fluxcdbot@users.noreply.github.com',
+              },
+              messageTemplate:
+                'chore(gitops): update {{ .AutomationObject.Name }} image\n\n{{ range .Changed.Changes -}}\n- {{ .OldValue }} -> {{ .NewValue }}\n{{ end -}}\n',
+            },
+            push: { branch: gitBranch },
+          },
+          update: {
+            path: normalizedPath,
+            strategy: 'Setters',
+          },
+        }
+      );
+      createdResources.push({
+        kind: 'ImageUpdateAutomation',
+        name: appName,
+        namespace: fluxNamespace,
+        action: updateAutoAction.action,
+      });
+    }
+
+    // Best-effort immediate reconciliation so the UI reflects Syncing right away
+    await Promise.allSettled([
+      reconcileFluxResource(clusterId, sourceType, `${fluxNamespace}/${appName}`, false),
+      reconcileFluxResource(clusterId, 'Kustomization', `${fluxNamespace}/${appName}`, false),
+    ]);
+
+    return {
+      success: true,
+      appName,
+      fluxNamespace,
+      targetNamespace,
+      createdResources,
+    };
+  } catch (err: any) {
+    console.warn(`[FluxGitOps] deployFluxApplication failed:`, err?.message || err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to deploy GitOps application manifests.',
+      createdResources,
+    };
+  }
 }
 
 export async function getGitOpsApps(clusterId: string): Promise<GitOpsApp[]> {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -27,10 +27,12 @@ import {
   CircularProgress,
   Alert,
   FormControl,
+  FormControlLabel,
   InputLabel,
   Select,
   MenuItem,
   InputAdornment,
+  Switch,
   useTheme,
 } from '@mui/material';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
@@ -46,9 +48,19 @@ import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import KeyboardIcon from '@mui/icons-material/Keyboard';
+import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded';
+import VerifiedUserRoundedIcon from '@mui/icons-material/VerifiedUserRounded';
+import BoltRoundedIcon from '@mui/icons-material/BoltRounded';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useColorMode } from '@/shared/theme/theme-registry';
 import { useCurrentUser } from '@/shared/hooks/use-auth';
+import {
+  useAiSettings,
+  saveAiSettingsRequest,
+  testAiSettingsRequest,
+  deleteAiSettingsRequest,
+} from '@/shared/api/dashboard.api';
+import { AiProviderType } from '@/shared/types/dashboard.types';
 import { DraggablePaper } from './DraggablePaper';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 
@@ -58,6 +70,7 @@ export interface SettingsDialogProps {
   zIndex?: number;
   onFocus?: () => void;
   embedded?: boolean;
+  initialTab?: number;
 }
 
 interface UserRecord {
@@ -67,15 +80,127 @@ interface UserRecord {
   createdAt?: string;
 }
 
-export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = false }: SettingsDialogProps) {
+const PROVIDER_DEFAULTS: Record<AiProviderType, { label: string; model: string; placeholderUrl: string }> = {
+  openai: { label: 'OpenAI', model: 'gpt-4o-mini', placeholderUrl: 'https://api.openai.com/v1 (optional)' },
+  anthropic: { label: 'Anthropic Claude', model: 'claude-3-5-sonnet-latest', placeholderUrl: 'https://api.anthropic.com (optional)' },
+  gemini: { label: 'Google Gemini', model: 'gemini-2.0-flash', placeholderUrl: 'https://generativelanguage.googleapis.com (optional)' },
+  'openai-compatible': { label: 'OpenAI-Compatible (Ollama / vLLM / NAI)', model: 'llama-3.1-8b-instruct', placeholderUrl: 'http://localhost:11434/v1' },
+};
+
+export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = false, initialTab }: SettingsDialogProps) {
   const muiTheme = useTheme();
   const isDark = muiTheme.palette.mode === 'dark';
   const queryClient = useQueryClient();
   const { mode, setColorMode } = useColorMode();
   const { data: currentUser } = useCurrentUser();
 
-  const [activeTab, setActiveTab] = useState<number>(0);
+  const [activeTab, setActiveTab] = useState<number>(initialTab ?? 0);
   const [actionAlert, setActionAlert] = useState<{ severity: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    if ((open || embedded) && initialTab !== undefined) {
+      setActiveTab(initialTab);
+    }
+  }, [open, embedded, initialTab]);
+
+  // BYOK AI Diagnostics Settings
+  const { data: aiSettings } = useAiSettings(open || embedded);
+  const [aiEnabled, setAiEnabled] = useState<boolean>(false);
+  const [aiProvider, setAiProvider] = useState<AiProviderType>('openai');
+  const [aiModel, setAiModel] = useState<string>('gpt-4o-mini');
+  const [aiBaseUrl, setAiBaseUrl] = useState<string>('');
+  const [aiApiKeyInput, setAiApiKeyInput] = useState<string>('');
+  const [showAiApiKey, setShowAiApiKey] = useState<boolean>(false);
+  const [aiSaving, setAiSaving] = useState<boolean>(false);
+  const [aiTesting, setAiTesting] = useState<boolean>(false);
+  const [aiTestResult, setAiTestResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!aiSettings) return;
+    setAiEnabled(aiSettings.enabled);
+    setAiProvider(aiSettings.provider);
+    setAiModel(aiSettings.model);
+    setAiBaseUrl(aiSettings.baseUrl || '');
+  }, [aiSettings]);
+
+  const canModifyAi = currentUser?.role !== 'viewer';
+
+  const handleAiProviderChange = (nextProvider: AiProviderType) => {
+    setAiProvider(nextProvider);
+    setAiModel(PROVIDER_DEFAULTS[nextProvider].model);
+    if (nextProvider !== 'openai-compatible') {
+      setAiBaseUrl('');
+    }
+    setAiTestResult(null);
+  };
+
+  const handleSaveAiSettings = async () => {
+    setAiSaving(true);
+    setActionAlert(null);
+    try {
+      const updated = await saveAiSettingsRequest({
+        enabled: aiEnabled,
+        provider: aiProvider,
+        model: aiModel.trim() || PROVIDER_DEFAULTS[aiProvider].model,
+        baseUrl: aiBaseUrl.trim(),
+        apiKey: aiApiKeyInput.trim() || undefined,
+      });
+      queryClient.setQueryData(['aiDiagnosticsSettings'], updated);
+      setAiApiKeyInput('');
+      setActionAlert({
+        severity: 'success',
+        message: 'BYOK Read-Only AI Diagnostics settings encrypted and saved.',
+      });
+    } catch (err: any) {
+      setActionAlert({ severity: 'error', message: err?.message || 'Failed to save AI settings.' });
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleTestAiConnection = async () => {
+    setAiTesting(true);
+    setAiTestResult(null);
+    try {
+      const res = await testAiSettingsRequest({
+        provider: aiProvider,
+        model: aiModel.trim() || PROVIDER_DEFAULTS[aiProvider].model,
+        baseUrl: aiBaseUrl.trim() || undefined,
+        apiKey: aiApiKeyInput.trim() || undefined,
+      });
+      if (res.success) {
+        setAiTestResult({
+          success: true,
+          message: `Connected to ${res.model} in ${res.latencyMs}ms (Read-Only check passed).`,
+        });
+      } else {
+        setAiTestResult({
+          success: false,
+          message: res.error || 'Connection check failed.',
+        });
+      }
+    } catch (err: any) {
+      setAiTestResult({ success: false, message: err?.message || 'Connection test failed.' });
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const handleDeleteAiKey = async () => {
+    setAiSaving(true);
+    setActionAlert(null);
+    try {
+      const updated = await deleteAiSettingsRequest();
+      queryClient.setQueryData(['aiDiagnosticsSettings'], updated);
+      setAiApiKeyInput('');
+      setAiTestResult(null);
+      setActionAlert({ severity: 'success', message: 'Stored AI API key removed and LLM diagnostics disabled.' });
+    } catch (err: any) {
+      setActionAlert({ severity: 'error', message: err?.message || 'Failed to remove stored API key.' });
+    } finally {
+      setAiSaving(false);
+    }
+  };
 
   // Fetch Users
   const { data: usersData, refetch: refetchUsers, isLoading: usersLoading } = useQuery<{ users: UserRecord[] }>({
@@ -266,6 +391,8 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
           <Tabs
             value={activeTab}
             onChange={(_, val) => setActiveTab(val)}
+            variant="scrollable"
+            scrollButtons="auto"
             sx={{
               minHeight: 44,
               '& .MuiTab-root': {
@@ -311,6 +438,21 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
               icon={<KeyboardIcon sx={{ fontSize: 18 }} />}
               iconPosition="start"
               label="Keyboard Shortcuts"
+            />
+            <Tab
+              icon={<SmartToyRoundedIcon sx={{ fontSize: 18 }} />}
+              iconPosition="start"
+              label={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <span>AI Diagnostics (LLM)</span>
+                  <Chip
+                    label={aiSettings?.enabled && aiSettings?.hasApiKey ? 'ON' : 'BYOK'}
+                    size="small"
+                    color={aiSettings?.enabled && aiSettings?.hasApiKey ? 'success' : 'default'}
+                    sx={{ height: 18, fontSize: '0.7rem', fontWeight: 700 }}
+                  />
+                </Box>
+              }
             />
           </Tabs>
         </Box>
@@ -572,6 +714,193 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
           {activeTab === 2 && (
             <Box sx={{ p: 1 }}>
               <KeyboardShortcutsSettings />
+            </Box>
+          )}
+
+          {activeTab === 3 && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+              <Alert
+                severity="info"
+                icon={<VerifiedUserRoundedIcon fontSize="small" />}
+                sx={{ borderRadius: 2 }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  Strictly Read-Only Security Boundary
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Your LLM token only inspects live Kubernetes pod, deployment, and cluster events plus redacted log snippets. It cannot edit, apply YAML, patch, scale, restart, or execute commands on your clusters.
+                </Typography>
+              </Alert>
+
+              {!canModifyAi && (
+                <Alert severity="warning">
+                  Your account has the Viewer role and cannot modify BYOK LLM API keys.
+                </Alert>
+              )}
+
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  border: `1px solid ${muiTheme.palette.divider}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Box>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                    Enable Live BYOK LLM Diagnostics
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    When disabled or unconfigured, diagnostics use deterministic Kubernetes rules automatically.
+                  </Typography>
+                </Box>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={aiEnabled}
+                      disabled={!canModifyAi}
+                      onChange={(e) => setAiEnabled(e.target.checked)}
+                    />
+                  }
+                  label={aiEnabled ? 'Enabled' : 'Disabled'}
+                />
+              </Box>
+
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>LLM Provider</InputLabel>
+                  <Select
+                    label="LLM Provider"
+                    value={aiProvider}
+                    disabled={!canModifyAi}
+                    onChange={(e) => handleAiProviderChange(e.target.value as AiProviderType)}
+                  >
+                    {(Object.keys(PROVIDER_DEFAULTS) as AiProviderType[]).map((key) => (
+                      <MenuItem key={key} value={key}>
+                        {PROVIDER_DEFAULTS[key].label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+
+                <TextField
+                  label="Model ID"
+                  size="small"
+                  fullWidth
+                  disabled={!canModifyAi}
+                  placeholder={PROVIDER_DEFAULTS[aiProvider].model}
+                  value={aiModel}
+                  onChange={(e) => setAiModel(e.target.value)}
+                />
+              </Box>
+
+              <TextField
+                label={aiProvider === 'openai-compatible' ? 'OpenAI-Compatible Base URL *' : 'Custom Base URL (Optional)'}
+                size="small"
+                fullWidth
+                disabled={!canModifyAi}
+                placeholder={PROVIDER_DEFAULTS[aiProvider].placeholderUrl}
+                value={aiBaseUrl}
+                onChange={(e) => setAiBaseUrl(e.target.value)}
+              />
+
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                    Provider API Token (AES-256-GCM Encrypted at Rest)
+                  </Typography>
+                  {aiSettings?.hasApiKey && (
+                    <Chip
+                      size="small"
+                      color="success"
+                      variant="outlined"
+                      label={`Saved Key: ${aiSettings.apiKeyPreview || '••••'}`}
+                      sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700 }}
+                    />
+                  )}
+                </Box>
+                <TextField
+                  size="small"
+                  fullWidth
+                  disabled={!canModifyAi}
+                  type={showAiApiKey ? 'text' : 'password'}
+                  placeholder={
+                    aiSettings?.hasApiKey
+                      ? 'Enter a new API token to rotate, or leave blank to keep saved key'
+                      : 'Paste your OpenAI / Anthropic / Gemini API token'
+                  }
+                  value={aiApiKeyInput}
+                  onChange={(e) => setAiApiKeyInput(e.target.value)}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <KeyRoundedIcon sx={{ fontSize: 17, color: 'text.secondary' }} />
+                        </InputAdornment>
+                      ),
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            aria-label={showAiApiKey ? 'Hide API key' : 'Show API key'}
+                            onClick={() => setShowAiApiKey((v) => !v)}
+                          >
+                            {showAiApiKey ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                />
+              </Box>
+
+              {aiTestResult && (
+                <Alert severity={aiTestResult.success ? 'success' : 'error'}>
+                  {aiTestResult.message}
+                </Alert>
+              )}
+
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, pt: 0.5 }}>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={aiTesting || !canModifyAi}
+                    startIcon={aiTesting ? <CircularProgress size={14} /> : <BoltRoundedIcon fontSize="small" />}
+                    onClick={handleTestAiConnection}
+                    sx={{ textTransform: 'none', fontWeight: 700 }}
+                  >
+                    {aiTesting ? 'Testing...' : 'Test Connection'}
+                  </Button>
+                  {aiSettings?.hasApiKey && canModifyAi && (
+                    <Button
+                      variant="outlined"
+                      color="error"
+                      size="small"
+                      disabled={aiSaving}
+                      onClick={handleDeleteAiKey}
+                      sx={{ textTransform: 'none', fontWeight: 700 }}
+                    >
+                      Clear Stored Key
+                    </Button>
+                  )}
+                </Box>
+
+                <Button
+                  variant="contained"
+                  color="primary"
+                  size="small"
+                  disabled={aiSaving || !canModifyAi}
+                  onClick={handleSaveAiSettings}
+                  sx={{ textTransform: 'none', fontWeight: 700, px: 2.5 }}
+                >
+                  {aiSaving ? <CircularProgress size={16} color="inherit" /> : 'Save AI Settings'}
+                </Button>
+              </Box>
             </Box>
           )}
         </DialogContent>
