@@ -11,6 +11,6 @@ spec:
   url: https://github.com/su-mangale/NextKube.git
   ref:
     branch: production
-  # Required for ImageUpdateAutomation write-back commits (create Secret with GitHub PAT/SSH key):
-  # secretRef:
-  #   name: nextkube-git-auth
+  # Required for ImageUpdateAutomation write-back commits (Secret nextkube-git-auth with username/password PAT):
+  secretRef:
+    name: nextkube-git-auth
