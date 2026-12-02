@@ -350,7 +350,7 @@ export function ClusterOverviewObservability({
   ];
 
   return (
-    <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+    <Box sx={{ p: { xs: 0.5, sm: 0.5 }, display: 'flex', flexDirection: 'column', gap: 2.25 }}>
       {/* 0. SRE Quick Actions Bar */}
       <Box
         sx={{
@@ -360,11 +360,12 @@ export function ClusterOverviewObservability({
           flexWrap: 'wrap',
           gap: 1,
           px: 1.75,
-          py: 1.15,
+          py: 1,
           borderRadius: 2.25,
           border: '1px solid',
           borderColor: 'divider',
-          bgcolor: isDark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.85)',
+          bgcolor: isDark ? 'rgba(255, 255, 255, 0.018)' : 'rgba(255, 255, 255, 0.78)',
+          backdropFilter: 'blur(8px)',
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
