@@ -197,11 +197,19 @@ export function PodDiagnosticDialog({
               {report && (
                 <Chip
                   size="small"
-                  color={report.analysisEngine === 'llm' ? 'secondary' : 'default'}
+                  color={
+                    report.analysisEngine === 'llm'
+                      ? 'secondary'
+                      : report.analysisEngine === 'error'
+                      ? 'error'
+                      : 'warning'
+                  }
                   label={
                     report.analysisEngine === 'llm'
                       ? `LLM: ${report.providerName || 'BYOK'} · ${report.modelName || 'model'}`
-                      : 'Engine: Deterministic Rules'
+                      : report.analysisEngine === 'error'
+                      ? `LLM Error (${report.providerName || 'BYOK'})`
+                      : 'LLM Key Required'
                   }
                   sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700 }}
                 />
@@ -268,41 +276,106 @@ export function PodDiagnosticDialog({
               </Alert>
             )}
 
-            {/* Root Cause Banner */}
-            <Paper
-              elevation={0}
-              sx={{
-                p: 2.25,
-                borderRadius: 2,
-                border: `1px solid ${alpha(getSeverityColor(report.severity), 0.35)}`,
-                bgcolor: alpha(getSeverityColor(report.severity), 0.06),
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flex: 1 }}>
-                  {getSeverityIcon(report.severity)}
-                  <Box>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 800, color: getSeverityColor(report.severity), lineHeight: 1.25 }}>
-                      {report.rootCause}
-                    </Typography>
-                    <Typography variant="body2" sx={{ mt: 0.75, color: 'text.primary', lineHeight: 1.55 }}>
-                      {report.explanation}
-                    </Typography>
-                  </Box>
+            {(report.requiresConfiguration || report.analysisEngine === 'unconfigured') && (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 2.25,
+                  borderRadius: 2,
+                  border: `1px solid ${alpha('#f59e0b', 0.4)}`,
+                  bgcolor: alpha('#f59e0b', 0.06),
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 220 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'warning.main' }}>
+                    {report.rootCause}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>
+                    {report.explanation}
+                  </Typography>
                 </Box>
-                <Chip
-                  size="small"
-                  label={report.status}
-                  sx={{
-                    fontWeight: 800,
-                    fontFamily: MONO_FONT_FAMILY,
-                    fontSize: '0.72rem',
-                    bgcolor: alpha(getSeverityColor(report.severity), 0.14),
-                    color: getSeverityColor(report.severity),
-                  }}
-                />
-              </Box>
-            </Paper>
+                {onConfigureAi && (
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    size="small"
+                    startIcon={<SettingsRoundedIcon />}
+                    onClick={onConfigureAi}
+                    sx={{ textTransform: 'none', fontWeight: 700 }}
+                  >
+                    Configure LLM API Key
+                  </Button>
+                )}
+              </Paper>
+            )}
+
+            {report.analysisEngine === 'error' && (
+              <Alert
+                severity="error"
+                sx={{ borderRadius: 2 }}
+                action={
+                  <Box sx={{ display: 'flex', gap: 1 }}>
+                    <Button size="small" color="inherit" onClick={() => refetch()} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                      Retry
+                    </Button>
+                    {onConfigureAi && (
+                      <Button size="small" color="inherit" variant="outlined" onClick={onConfigureAi} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                        Configure LLM
+                      </Button>
+                    )}
+                  </Box>
+                }
+              >
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {report.rootCause}
+                </Typography>
+                <Typography variant="caption">
+                  {report.llmError || report.explanation}
+                </Typography>
+              </Alert>
+            )}
+
+            {report.analysisEngine === 'llm' && (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 2.25,
+                  borderRadius: 2,
+                  border: `1px solid ${alpha(getSeverityColor(report.severity), 0.35)}`,
+                  bgcolor: alpha(getSeverityColor(report.severity), 0.06),
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flex: 1 }}>
+                    {getSeverityIcon(report.severity)}
+                    <Box>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 800, color: getSeverityColor(report.severity), lineHeight: 1.25 }}>
+                        {report.rootCause}
+                      </Typography>
+                      <Typography variant="body2" sx={{ mt: 0.75, color: 'text.primary', lineHeight: 1.55 }}>
+                        {report.explanation}
+                      </Typography>
+                    </Box>
+                  </Box>
+                  <Chip
+                    size="small"
+                    label={report.status}
+                    sx={{
+                      fontWeight: 800,
+                      fontFamily: MONO_FONT_FAMILY,
+                      fontSize: '0.72rem',
+                      bgcolor: alpha(getSeverityColor(report.severity), 0.14),
+                      color: getSeverityColor(report.severity),
+                    }}
+                  />
+                </Box>
+              </Paper>
+            )}
 
             {/* Key Findings */}
             {report.keyFindings && report.keyFindings.length > 0 && (

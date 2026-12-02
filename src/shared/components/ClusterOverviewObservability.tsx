@@ -26,8 +26,6 @@ import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import LanRoundedIcon from '@mui/icons-material/LanRounded';
 import LanguageRoundedIcon from '@mui/icons-material/LanguageRounded';
 import SdCardRoundedIcon from '@mui/icons-material/SdCardRounded';
-import HubIcon from '@mui/icons-material/Hub';
-import TerminalRoundedIcon from '@mui/icons-material/TerminalRounded';
 import {
   K8sPod,
   K8sDeployment,
@@ -128,21 +126,21 @@ function RadialGauge({ percent, label, color, trackColor }: RadialGaugeProps) {
 }
 
 export function ClusterOverviewObservability({
-  clusterMeta,
+  clusterMeta: _clusterMeta,
   dashboardInfo,
-  healthData,
+  healthData: _healthData,
   pods = [],
   deployments = [],
   daemonSets = [],
   statefulSets = [],
   nodes = [],
   events = [],
-  namespaces = [],
+  namespaces: _namespaces = [],
   pvcs = [],
   services = [],
   ingresses = [],
   onNavigateTab,
-  onOpenConsole,
+  onOpenConsole: _onOpenConsole,
   onOpenLogs,
   onRefresh: _onRefresh,
 }: ClusterOverviewObservabilityProps) {
@@ -229,9 +227,6 @@ export function ClusterOverviewObservability({
 
   const nodeTotalSafe = Math.max(nodes.length, 1);
   const nodeReadyPct = (readyNodes.length / nodeTotalSafe) * 100;
-
-  const healthScore = healthData?.score ?? (failedPods.length === 0 && readyNodes.length === nodes.length ? 100 : 88);
-  const healthBreakdown = `${healthData?.anomalies?.length ?? 0} anomalies · ${failedPods.length} failing pods · ${nodes.length - readyNodes.length} unready nodes`;
 
   const triageItems = useMemo(() => {
     const items: Array<{
@@ -346,71 +341,7 @@ export function ClusterOverviewObservability({
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {/* 1. Architectural Telemetry Ribbon */}
-      <Card
-        variant="outlined"
-        sx={{
-          p: { xs: 1.75, sm: 2.25 },
-          borderRadius: 2,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 2,
-          bgcolor: isDark ? '#11151e' : '#ffffff',
-        }}
-      >
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.55 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-            <Typography variant="h3" sx={{ fontWeight: 600, letterSpacing: '-0.02em', color: 'text.primary' }}>
-              {clusterMeta?.name || 'Kubernetes Cluster'}
-            </Typography>
-            <Tooltip title={healthBreakdown} arrow>
-              <Box component="span" sx={{ display: 'inline-flex', cursor: 'help' }}>
-                <StatusBadge
-                  label={`Health ${healthScore}%`}
-                  tone={healthScore >= 90 ? 'success' : healthScore >= 70 ? 'warning' : 'error'}
-                  mono
-                />
-              </Box>
-            </Tooltip>
-            {clusterMeta?.version && (
-              <StatusBadge label={clusterMeta.version} tone="neutral" dot={false} mono />
-            )}
-          </Box>
-          <Typography variant="body2" color="text.secondary">
-            Monitoring <Box component="span" sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 600, color: 'text.primary' }}>{nodes.length}</Box> nodes across{' '}
-            <Box component="span" sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 600, color: 'text.primary' }}>{namespaces.length}</Box> namespaces with{' '}
-            <Box component="span" sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 600, color: 'text.primary' }}>{pods.length}</Box> scheduled pods.
-          </Typography>
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-          {onOpenConsole && (
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<TerminalRoundedIcon aria-hidden="true" sx={{ fontSize: 16 }} />}
-              onClick={onOpenConsole}
-              sx={{ height: 34, px: 1.5 }}
-            >
-              KubeConsole
-            </Button>
-          )}
-          <Button
-            variant="contained"
-            color="primary"
-            size="small"
-            startIcon={<HubIcon aria-hidden="true" sx={{ fontSize: 16 }} />}
-            onClick={() => onNavigateTab(26)}
-            sx={{ height: 34, px: 1.75 }}
-          >
-            Topology Map
-          </Button>
-        </Box>
-      </Card>
-
-      {/* 2. 4-Card Visual Telemetry Grid */}
+      {/* 1. 4-Card Visual Telemetry Grid */}
       <Box
         sx={{
           display: 'grid',

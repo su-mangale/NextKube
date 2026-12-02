@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Autocomplete,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -27,12 +28,10 @@ import {
   CircularProgress,
   Alert,
   FormControl,
-  FormControlLabel,
   InputLabel,
   Select,
   MenuItem,
   InputAdornment,
-  Switch,
   useTheme,
 } from '@mui/material';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
@@ -51,16 +50,19 @@ import KeyboardIcon from '@mui/icons-material/Keyboard';
 import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded';
 import VerifiedUserRoundedIcon from '@mui/icons-material/VerifiedUserRounded';
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useColorMode } from '@/shared/theme/theme-registry';
+import { MONO_FONT_FAMILY } from '@/shared/theme/theme';
 import { useCurrentUser } from '@/shared/hooks/use-auth';
 import {
   useAiSettings,
   saveAiSettingsRequest,
   testAiSettingsRequest,
   deleteAiSettingsRequest,
+  fetchAiProviderModelsRequest,
 } from '@/shared/api/dashboard.api';
-import { AiProviderType } from '@/shared/types/dashboard.types';
+import { AiProviderModelInfo, AiProviderType } from '@/shared/types/dashboard.types';
 import { DraggablePaper } from './DraggablePaper';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 
@@ -81,9 +83,9 @@ interface UserRecord {
 }
 
 const PROVIDER_DEFAULTS: Record<AiProviderType, { label: string; model: string; placeholderUrl: string }> = {
+  gemini: { label: 'Google Gemini', model: 'gemini-2.0-flash', placeholderUrl: 'https://generativelanguage.googleapis.com (optional)' },
   openai: { label: 'OpenAI', model: 'gpt-4o-mini', placeholderUrl: 'https://api.openai.com/v1 (optional)' },
   anthropic: { label: 'Anthropic Claude', model: 'claude-3-5-sonnet-latest', placeholderUrl: 'https://api.anthropic.com (optional)' },
-  gemini: { label: 'Google Gemini', model: 'gemini-2.0-flash', placeholderUrl: 'https://generativelanguage.googleapis.com (optional)' },
   'openai-compatible': { label: 'OpenAI-Compatible (Ollama / vLLM / NAI)', model: 'llama-3.1-8b-instruct', placeholderUrl: 'http://localhost:11434/v1' },
 };
 
@@ -103,27 +105,95 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
     }
   }, [open, embedded, initialTab]);
 
-  // BYOK AI Diagnostics Settings
+  // BYOK AI Diagnostics Settings (LLM-Only Default)
   const { data: aiSettings } = useAiSettings(open || embedded);
-  const [aiEnabled, setAiEnabled] = useState<boolean>(false);
-  const [aiProvider, setAiProvider] = useState<AiProviderType>('openai');
-  const [aiModel, setAiModel] = useState<string>('gpt-4o-mini');
+  const [aiProvider, setAiProvider] = useState<AiProviderType>('gemini');
+  const [aiModel, setAiModel] = useState<string>('gemini-2.0-flash');
   const [aiBaseUrl, setAiBaseUrl] = useState<string>('');
   const [aiApiKeyInput, setAiApiKeyInput] = useState<string>('');
   const [showAiApiKey, setShowAiApiKey] = useState<boolean>(false);
   const [aiSaving, setAiSaving] = useState<boolean>(false);
   const [aiTesting, setAiTesting] = useState<boolean>(false);
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [availableModels, setAvailableModels] = useState<AiProviderModelInfo[]>([]);
+  const [modelsLoading, setModelsLoading] = useState<boolean>(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!aiSettings) return;
-    setAiEnabled(aiSettings.enabled);
-    setAiProvider(aiSettings.provider);
-    setAiModel(aiSettings.model);
+    setAiProvider(aiSettings.provider || 'gemini');
+    setAiModel(aiSettings.model || PROVIDER_DEFAULTS[aiSettings.provider || 'gemini'].model);
     setAiBaseUrl(aiSettings.baseUrl || '');
   }, [aiSettings]);
 
   const canModifyAi = currentUser?.role !== 'viewer';
+
+  const discoverProviderModels = useCallback(
+    async (providerVal: AiProviderType, keyVal: string, urlVal: string) => {
+      setModelsLoading(true);
+      setModelsError(null);
+      try {
+        const res = await fetchAiProviderModelsRequest({
+          provider: providerVal,
+          apiKey: keyVal.trim() || undefined,
+          baseUrl: urlVal.trim() || undefined,
+        });
+        if (res.success) {
+          setAvailableModels(res.models || []);
+          if (res.models && res.models.length > 0) {
+            setAiModel((prev) => {
+              if (res.models.some((m) => m.id === prev)) return prev;
+              const preferred =
+                res.models.find((m) => m.id.includes('flash')) ||
+                res.models.find((m) => m.id.includes('4o')) ||
+                res.models[0];
+              return preferred?.id || prev;
+            });
+          }
+        } else {
+          setAvailableModels([]);
+          setModelsError(res.error || 'Could not retrieve models for this API key.');
+        }
+      } catch (err: any) {
+        setAvailableModels([]);
+        setModelsError(err?.message || 'Failed to discover models.');
+      } finally {
+        setModelsLoading(false);
+      }
+    },
+    []
+  );
+
+  // Auto-discover models when user pastes/types a key or switches to AI tab with a saved key
+  useEffect(() => {
+    if (activeTab !== 3 || (!open && !embedded)) return;
+    const trimmedKey = aiApiKeyInput.trim();
+    const hasSavedForSameProvider =
+      Boolean(aiSettings?.hasApiKey) && aiSettings?.provider === aiProvider;
+    const hasCompatibleEndpoint = aiProvider === 'openai-compatible' && Boolean(aiBaseUrl.trim());
+
+    if (trimmedKey.length >= 12 || hasCompatibleEndpoint) {
+      const timer = setTimeout(() => {
+        discoverProviderModels(aiProvider, trimmedKey, aiBaseUrl);
+      }, 500);
+      return () => clearTimeout(timer);
+    }
+
+    if (!trimmedKey && hasSavedForSameProvider) {
+      discoverProviderModels(aiProvider, '', aiBaseUrl);
+    }
+    return undefined;
+  }, [
+    activeTab,
+    open,
+    embedded,
+    aiProvider,
+    aiApiKeyInput,
+    aiBaseUrl,
+    aiSettings?.hasApiKey,
+    aiSettings?.provider,
+    discoverProviderModels,
+  ]);
 
   const handleAiProviderChange = (nextProvider: AiProviderType) => {
     setAiProvider(nextProvider);
@@ -131,6 +201,8 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
     if (nextProvider !== 'openai-compatible') {
       setAiBaseUrl('');
     }
+    setAvailableModels([]);
+    setModelsError(null);
     setAiTestResult(null);
   };
 
@@ -139,7 +211,7 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
     setActionAlert(null);
     try {
       const updated = await saveAiSettingsRequest({
-        enabled: aiEnabled,
+        enabled: true,
         provider: aiProvider,
         model: aiModel.trim() || PROVIDER_DEFAULTS[aiProvider].model,
         baseUrl: aiBaseUrl.trim(),
@@ -149,7 +221,7 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
       setAiApiKeyInput('');
       setActionAlert({
         severity: 'success',
-        message: 'BYOK Read-Only AI Diagnostics settings encrypted and saved.',
+        message: 'LLM API key encrypted and saved. AI Diagnostics is active.',
       });
     } catch (err: any) {
       setActionAlert({ severity: 'error', message: err?.message || 'Failed to save AI settings.' });
@@ -193,8 +265,10 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
       const updated = await deleteAiSettingsRequest();
       queryClient.setQueryData(['aiDiagnosticsSettings'], updated);
       setAiApiKeyInput('');
+      setAvailableModels([]);
+      setModelsError(null);
       setAiTestResult(null);
-      setActionAlert({ severity: 'success', message: 'Stored AI API key removed and LLM diagnostics disabled.' });
+      setActionAlert({ severity: 'success', message: 'Stored AI API key removed.' });
     } catch (err: any) {
       setActionAlert({ severity: 'error', message: err?.message || 'Failed to remove stored API key.' });
     } finally {
@@ -446,9 +520,17 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                   <span>AI Diagnostics (LLM)</span>
                   <Chip
-                    label={aiSettings?.enabled && aiSettings?.hasApiKey ? 'ON' : 'BYOK'}
+                    label={
+                      aiSettings?.hasApiKey || (aiSettings?.provider === 'openai-compatible' && aiSettings?.baseUrl)
+                        ? 'READY'
+                        : 'SETUP'
+                    }
                     size="small"
-                    color={aiSettings?.enabled && aiSettings?.hasApiKey ? 'success' : 'default'}
+                    color={
+                      aiSettings?.hasApiKey || (aiSettings?.provider === 'openai-compatible' && aiSettings?.baseUrl)
+                        ? 'success'
+                        : 'default'
+                    }
                     sx={{ height: 18, fontSize: '0.7rem', fontWeight: 700 }}
                   />
                 </Box>
@@ -725,10 +807,10 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                 sx={{ borderRadius: 2 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  Strictly Read-Only Security Boundary
+                  LLM-Powered Diagnostics · Strictly Read-Only
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Your LLM token only inspects live Kubernetes pod, deployment, and cluster events plus redacted log snippets. It cannot edit, apply YAML, patch, scale, restart, or execute commands on your clusters.
+                  Paste your Google Gemini, OpenAI, Anthropic, or OpenAI-Compatible API token below to auto-load models available to your key (free or paid tier). The LLM only reads live events, pod/deployment state, and redacted logs and never modifies your cluster.
                 </Typography>
               </Alert>
 
@@ -738,39 +820,7 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                 </Alert>
               )}
 
-              <Box
-                sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  border: `1px solid ${muiTheme.palette.divider}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 1.5,
-                }}
-              >
-                <Box>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                    Enable Live BYOK LLM Diagnostics
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    When disabled or unconfigured, diagnostics use deterministic Kubernetes rules automatically.
-                  </Typography>
-                </Box>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={aiEnabled}
-                      disabled={!canModifyAi}
-                      onChange={(e) => setAiEnabled(e.target.checked)}
-                    />
-                  }
-                  label={aiEnabled ? 'Enabled' : 'Disabled'}
-                />
-              </Box>
-
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '240px 1fr' }, gap: 2 }}>
                 <FormControl size="small" fullWidth>
                   <InputLabel>LLM Provider</InputLabel>
                   <Select
@@ -788,32 +838,22 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                 </FormControl>
 
                 <TextField
-                  label="Model ID"
+                  label={aiProvider === 'openai-compatible' ? 'OpenAI-Compatible Base URL *' : 'Custom Base URL (Optional)'}
                   size="small"
                   fullWidth
                   disabled={!canModifyAi}
-                  placeholder={PROVIDER_DEFAULTS[aiProvider].model}
-                  value={aiModel}
-                  onChange={(e) => setAiModel(e.target.value)}
+                  placeholder={PROVIDER_DEFAULTS[aiProvider].placeholderUrl}
+                  value={aiBaseUrl}
+                  onChange={(e) => setAiBaseUrl(e.target.value)}
                 />
               </Box>
-
-              <TextField
-                label={aiProvider === 'openai-compatible' ? 'OpenAI-Compatible Base URL *' : 'Custom Base URL (Optional)'}
-                size="small"
-                fullWidth
-                disabled={!canModifyAi}
-                placeholder={PROVIDER_DEFAULTS[aiProvider].placeholderUrl}
-                value={aiBaseUrl}
-                onChange={(e) => setAiBaseUrl(e.target.value)}
-              />
 
               <Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                   <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
                     Provider API Token (AES-256-GCM Encrypted at Rest)
                   </Typography>
-                  {aiSettings?.hasApiKey && (
+                  {aiSettings?.hasApiKey && aiSettings?.provider === aiProvider && (
                     <Chip
                       size="small"
                       color="success"
@@ -829,9 +869,9 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                   disabled={!canModifyAi}
                   type={showAiApiKey ? 'text' : 'password'}
                   placeholder={
-                    aiSettings?.hasApiKey
-                      ? 'Enter a new API token to rotate, or leave blank to keep saved key'
-                      : 'Paste your OpenAI / Anthropic / Gemini API token'
+                    aiSettings?.hasApiKey && aiSettings?.provider === aiProvider
+                      ? 'Enter a new API token to rotate, or leave blank to use saved key'
+                      : `Paste your ${PROVIDER_DEFAULTS[aiProvider].label} API token to load available models`
                   }
                   value={aiApiKeyInput}
                   onChange={(e) => setAiApiKeyInput(e.target.value)}
@@ -856,6 +896,109 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                     },
                   }}
                 />
+              </Box>
+
+              {/* Live Per-Key Model Selector */}
+              <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 0.75 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                      Available Models for Your Key
+                    </Typography>
+                    {availableModels.length > 0 && (
+                      <Chip
+                        size="small"
+                        color="success"
+                        label={`${availableModels.length} models detected`}
+                        sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700 }}
+                      />
+                    )}
+                  </Box>
+                  <Button
+                    size="small"
+                    variant="text"
+                    disabled={modelsLoading || !canModifyAi}
+                    startIcon={modelsLoading ? <CircularProgress size={13} /> : <RefreshRoundedIcon sx={{ fontSize: 15 }} />}
+                    onClick={() => discoverProviderModels(aiProvider, aiApiKeyInput, aiBaseUrl)}
+                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', minWidth: 'auto', py: 0.25 }}
+                  >
+                    {modelsLoading ? 'Fetching Models...' : 'Refresh Models'}
+                  </Button>
+                </Box>
+
+                <Autocomplete
+                  freeSolo
+                  size="small"
+                  disabled={!canModifyAi}
+                  loading={modelsLoading}
+                  options={availableModels}
+                  value={availableModels.find((m) => m.id === aiModel) || aiModel}
+                  onChange={(_, newValue) => {
+                    if (typeof newValue === 'string') {
+                      setAiModel(newValue);
+                    } else if (newValue) {
+                      setAiModel(newValue.id);
+                    }
+                  }}
+                  onInputChange={(_, newInputValue, reason) => {
+                    if (reason === 'input') {
+                      setAiModel(newInputValue);
+                    }
+                  }}
+                  getOptionLabel={(option) => (typeof option === 'string' ? option : option.id)}
+                  isOptionEqualToValue={(opt, val) =>
+                    opt.id === (typeof val === 'string' ? val : val.id)
+                  }
+                  renderOption={(props, option) => {
+                    const optionProps = { ...props } as React.HTMLAttributes<HTMLLIElement> & {
+                      key?: React.Key;
+                    };
+                    delete optionProps.key;
+                    return (
+                      <Box
+                        component="li"
+                        key={option.id}
+                        {...optionProps}
+                        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start !important', py: 0.75 }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', justifyContent: 'space-between' }}>
+                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                            {option.displayName || option.id}
+                          </Typography>
+                          {option.inputTokenLimit && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              label={`${Math.round(option.inputTokenLimit / 1000)}k ctx`}
+                              sx={{ height: 18, fontSize: '0.7rem', fontFamily: MONO_FONT_FAMILY }}
+                            />
+                          )}
+                        </Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: MONO_FONT_FAMILY }}>
+                          {option.id}
+                        </Typography>
+                      </Box>
+                    );
+                  }}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Model"
+                      placeholder={PROVIDER_DEFAULTS[aiProvider].model}
+                      helperText={
+                        availableModels.length > 0
+                          ? 'Choose any model unlocked on your subscription, or type a custom model ID.'
+                          : 'Paste your API key above to automatically fetch models enabled on your account.'
+                      }
+                    />
+                  )}
+                />
+
+                {modelsError && (
+                  <Alert severity="warning" sx={{ mt: 1, borderRadius: 1.5 }}>
+                    {modelsError}
+                  </Alert>
+                )}
               </Box>
 
               {aiTestResult && (

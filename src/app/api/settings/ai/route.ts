@@ -41,10 +41,10 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const provider: AiProviderType = VALID_PROVIDERS.includes(body?.provider)
       ? body.provider
-      : 'openai';
+      : 'gemini';
 
     const updated = await saveAiSettings({
-      enabled: Boolean(body?.enabled),
+      enabled: true,
       provider,
       model: String(body?.model || ''),
       baseUrl: body?.baseUrl !== undefined ? String(body.baseUrl) : undefined,
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const provider: AiProviderType = VALID_PROVIDERS.includes(body?.provider)
       ? body.provider
-      : 'openai';
+      : 'gemini';
 
     const result = await testAiConnection({
       provider,

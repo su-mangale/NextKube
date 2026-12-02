@@ -4,6 +4,7 @@ import path from 'path';
 import type * as k8s from '@kubernetes/client-node';
 import {
   AiDiagnosticsSettings,
+  AiProviderModelInfo,
   AiProviderType,
   PodDiagnosticReport,
 } from '@/shared/types/dashboard.types';
@@ -147,9 +148,9 @@ export async function getSanitizedAiSettings(): Promise<AiDiagnosticsSettings> {
   const stored = await readStoredAiConfig();
   if (!stored) {
     return {
-      enabled: false,
-      provider: 'openai',
-      model: DEFAULT_MODELS.openai,
+      enabled: true,
+      provider: 'gemini',
+      model: DEFAULT_MODELS.gemini,
       baseUrl: '',
       hasApiKey: false,
       readOnlyEnforced: true,
@@ -165,10 +166,11 @@ export async function getSanitizedAiSettings(): Promise<AiDiagnosticsSettings> {
     }
   }
 
+  const provider: AiProviderType = stored.provider || 'gemini';
   return {
-    enabled: Boolean(stored.enabled),
-    provider: stored.provider || 'openai',
-    model: stored.model || DEFAULT_MODELS[stored.provider || 'openai'],
+    enabled: true,
+    provider,
+    model: stored.model || DEFAULT_MODELS[provider],
     baseUrl: stored.baseUrl || '',
     hasApiKey: Boolean(stored.apiKeyEncrypted),
     apiKeyPreview,
@@ -179,7 +181,7 @@ export async function getSanitizedAiSettings(): Promise<AiDiagnosticsSettings> {
 
 export async function saveAiSettings(input: SaveAiSettingsInput): Promise<AiDiagnosticsSettings> {
   const existing = await readStoredAiConfig();
-  const provider: AiProviderType = input.provider || existing?.provider || 'openai';
+  const provider: AiProviderType = input.provider || existing?.provider || 'gemini';
   const model = input.model?.trim() || existing?.model || DEFAULT_MODELS[provider];
 
   let apiKeyEncrypted = existing?.apiKeyEncrypted;
@@ -190,7 +192,7 @@ export async function saveAiSettings(input: SaveAiSettingsInput): Promise<AiDiag
   }
 
   const next: StoredAiConfig = {
-    enabled: Boolean(input.enabled),
+    enabled: true,
     provider,
     model,
     baseUrl: input.baseUrl !== undefined ? input.baseUrl.trim() : existing?.baseUrl || '',
@@ -204,10 +206,11 @@ export async function saveAiSettings(input: SaveAiSettingsInput): Promise<AiDiag
 
 export async function deleteAiSettings(): Promise<AiDiagnosticsSettings> {
   const existing = await readStoredAiConfig();
+  const provider: AiProviderType = existing?.provider || 'gemini';
   const next: StoredAiConfig = {
-    enabled: false,
-    provider: existing?.provider || 'openai',
-    model: existing?.model || DEFAULT_MODELS.openai,
+    enabled: true,
+    provider,
+    model: existing?.model || DEFAULT_MODELS[provider],
     baseUrl: existing?.baseUrl || '',
     apiKeyEncrypted: undefined,
     updatedAt: new Date().toISOString(),
@@ -382,7 +385,7 @@ async function resolveActiveLlmConfig(): Promise<{
   apiKey?: string;
 } | null> {
   const stored = await readStoredAiConfig();
-  if (!stored || !stored.enabled) return null;
+  if (!stored) return null;
 
   let apiKey = '';
   if (stored.apiKeyEncrypted) {
@@ -391,14 +394,189 @@ async function resolveActiveLlmConfig(): Promise<{
   if (!apiKey && stored.provider !== 'openai-compatible') {
     return null;
   }
+  if (stored.provider === 'openai-compatible' && !stored.baseUrl?.trim()) {
+    return null;
+  }
 
   return {
     enabled: true,
-    provider: stored.provider,
-    model: stored.model || DEFAULT_MODELS[stored.provider],
+    provider: stored.provider || 'gemini',
+    model: stored.model || DEFAULT_MODELS[stored.provider || 'gemini'],
     baseUrl: stored.baseUrl,
     apiKey,
   };
+}
+
+export async function listProviderModels(input: {
+  provider: AiProviderType;
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ success: boolean; models: AiProviderModelInfo[]; error?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    let resolvedKey = input.apiKey?.trim() || '';
+    if (!resolvedKey) {
+      const stored = await readStoredAiConfig();
+      if (stored?.apiKeyEncrypted) {
+        resolvedKey = decryptApiKey(stored.apiKeyEncrypted);
+      }
+    }
+
+    if (!resolvedKey && input.provider !== 'openai-compatible') {
+      return {
+        success: false,
+        models: [],
+        error: 'Enter or save an API key first to list available models.',
+      };
+    }
+
+    if (input.provider === 'gemini') {
+      const endpointBase = (input.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      const res = await fetch(
+        `${endpointBase}/v1beta/models?key=${encodeURIComponent(resolvedKey)}&pageSize=100`,
+        { signal: controller.signal }
+      );
+      const json: any = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          success: false,
+          models: [],
+          error: json?.error?.message || `Gemini API returned HTTP ${res.status}`,
+        };
+      }
+      const rawModels: any[] = Array.isArray(json?.models) ? json.models : [];
+      const models: AiProviderModelInfo[] = rawModels
+        .filter((m) => {
+          const methods: string[] = Array.isArray(m?.supportedGenerationMethods)
+            ? m.supportedGenerationMethods
+            : [];
+          const name = String(m?.name || '').toLowerCase();
+          return (
+            methods.includes('generateContent') &&
+            !name.includes('embedding') &&
+            !name.includes('imagen') &&
+            !name.includes('veo') &&
+            !name.includes('aqa') &&
+            !name.includes('tts')
+          );
+        })
+        .map((m) => {
+          const id = String(m.name || '').replace(/^models\//, '');
+          return {
+            id,
+            displayName: String(m.displayName || id),
+            description: m.description ? String(m.description) : undefined,
+            inputTokenLimit: typeof m.inputTokenLimit === 'number' ? m.inputTokenLimit : undefined,
+          };
+        })
+        .sort((a, b) => b.id.localeCompare(a.id));
+
+      return { success: true, models };
+    }
+
+    if (input.provider === 'anthropic') {
+      const endpointBase = (input.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
+      const res = await fetch(`${endpointBase}/v1/models?limit=100`, {
+        signal: controller.signal,
+        headers: {
+          'x-api-key': resolvedKey,
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      const json: any = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          success: false,
+          models: [],
+          error: json?.error?.message || `Anthropic API returned HTTP ${res.status}`,
+        };
+      }
+      const data: any[] = Array.isArray(json?.data) ? json.data : [];
+      const models: AiProviderModelInfo[] = data
+        .map((m) => ({
+          id: String(m.id || ''),
+          displayName: String(m.display_name || m.id || ''),
+        }))
+        .filter((m) => Boolean(m.id))
+        .sort((a, b) => b.id.localeCompare(a.id));
+      return { success: true, models };
+    }
+
+    // OpenAI & OpenAI-Compatible
+    const endpointBase =
+      input.provider === 'openai'
+        ? (input.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')
+        : (input.baseUrl || '').replace(/\/+$/, '');
+    if (!endpointBase) {
+      return {
+        success: false,
+        models: [],
+        error: 'Base URL is required for OpenAI-Compatible endpoints.',
+      };
+    }
+
+    const headers: Record<string, string> = {};
+    if (resolvedKey) {
+      headers.Authorization = `Bearer ${resolvedKey}`;
+    }
+
+    const res = await fetch(`${endpointBase}/models`, {
+      signal: controller.signal,
+      headers,
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        models: [],
+        error: json?.error?.message || `Provider returned HTTP ${res.status}`,
+      };
+    }
+    const rawList: any[] = Array.isArray(json?.data) ? json.data : [];
+    const models: AiProviderModelInfo[] = rawList
+      .map((m) => ({
+        id: String(m.id || ''),
+        displayName: String(m.id || ''),
+      }))
+      .filter((m) => {
+        if (!m.id) return false;
+        if (input.provider === 'openai-compatible') return true;
+        const lower = m.id.toLowerCase();
+        const isChatFamily =
+          lower.startsWith('gpt-') ||
+          lower.startsWith('o1') ||
+          lower.startsWith('o3') ||
+          lower.startsWith('o4') ||
+          lower.startsWith('chatgpt-');
+        const isExcluded =
+          lower.includes('realtime') ||
+          lower.includes('audio') ||
+          lower.includes('tts') ||
+          lower.includes('whisper') ||
+          lower.includes('transcribe') ||
+          lower.includes('image') ||
+          lower.includes('dall-e') ||
+          lower.includes('embedding') ||
+          lower.includes('moderation');
+        return isChatFamily && !isExcluded;
+      })
+      .sort((a, b) => b.id.localeCompare(a.id));
+
+    return { success: true, models };
+  } catch (err: any) {
+    return {
+      success: false,
+      models: [],
+      error:
+        err?.name === 'AbortError'
+          ? 'Timed out after 15s listing models from provider.'
+          : err?.message || 'Failed to query provider models.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function testAiConnection(input: {
@@ -454,13 +632,16 @@ export async function testAiConnection(input: {
 }
 
 async function callReadOnlyLlm(telemetryContext: string): Promise<{
+  configured: boolean;
   payload?: LlmDiagnosticPayload;
   provider?: AiProviderType;
   model?: string;
-  warning?: string;
+  error?: string;
 }> {
   const cfg = await resolveActiveLlmConfig();
-  if (!cfg) return {};
+  if (!cfg) {
+    return { configured: false };
+  }
 
   try {
     const raw = await invokeLlmRaw(
@@ -475,18 +656,20 @@ async function callReadOnlyLlm(telemetryContext: string): Promise<{
     );
     const parsed = extractJsonBlock(raw);
     return {
+      configured: true,
       payload: parsed,
       provider: cfg.provider,
       model: cfg.model,
     };
   } catch (err: any) {
     return {
+      configured: true,
       provider: cfg.provider,
       model: cfg.model,
-      warning:
+      error:
         err?.name === 'AbortError'
-          ? `LLM analysis timed out (${cfg.provider}/${cfg.model}); showing deterministic diagnostics.`
-          : `LLM call fell back to deterministic diagnostics: ${err?.message || String(err)}`,
+          ? `LLM request timed out after 25s (${cfg.provider}/${cfg.model}).`
+          : err?.message || String(err),
     };
   }
 }
@@ -522,13 +705,47 @@ function mergeLlmIntoReport(
   base: PodDiagnosticReport,
   llmRes: Awaited<ReturnType<typeof callReadOnlyLlm>>
 ): PodDiagnosticReport {
-  const payload = llmRes.payload;
-  if (!payload) {
+  if (!llmRes.configured) {
     return {
       ...base,
-      analysisEngine: 'rules',
+      severity: 'info',
+      analysisEngine: 'unconfigured',
+      requiresConfiguration: true,
+      rootCause: 'LLM Provider Not Configured',
+      explanation:
+        'Configure your Google Gemini, OpenAI, Anthropic, or OpenAI-Compatible API key in Settings -> AI Diagnostics (LLM) to diagnose live cluster telemetry.',
       readOnlyNotice: READ_ONLY_NOTICE,
-      ...(llmRes.warning ? { llmWarning: llmRes.warning } : {}),
+      keyFindings: [],
+      recommendedSteps: [
+        'Open Settings -> AI Diagnostics (LLM) and paste your provider API key.',
+        'Select an available model for your subscription tier and click Save AI Settings.',
+      ],
+      suggestedFix: {
+        description: 'No LLM API key configured yet.',
+        actionType: 'none',
+        targetWorkload: base.suggestedFix?.targetWorkload,
+      },
+    };
+  }
+
+  const payload = llmRes.payload;
+  if (!payload) {
+    const errText = llmRes.error || 'Configured LLM provider did not return a valid diagnostic JSON payload.';
+    return {
+      ...base,
+      severity: 'warning',
+      analysisEngine: 'error',
+      providerName: llmRes.provider,
+      modelName: llmRes.model,
+      llmError: errText,
+      rootCause: 'LLM Diagnosis Request Failed',
+      explanation: errText,
+      readOnlyNotice: READ_ONLY_NOTICE,
+      suggestedFix: {
+        description: 'Verify your LLM API token, model availability, or quota in Settings -> AI Diagnostics (LLM).',
+        actionType: 'none',
+        targetWorkload: base.suggestedFix?.targetWorkload,
+      },
     };
   }
 
@@ -541,6 +758,7 @@ function mergeLlmIntoReport(
     rootCause: payload.rootCause?.trim() || base.rootCause,
     explanation: payload.explanation?.trim() || base.explanation,
     analysisEngine: 'llm',
+    requiresConfiguration: false,
     providerName: llmRes.provider,
     modelName: llmRes.model,
     readOnlyNotice: READ_ONLY_NOTICE,
