@@ -69,6 +69,10 @@ import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -82,7 +86,7 @@ import {
   useDashboardData,
   TerminalWindow,
   KubectlTerminalDrawer,
-  WorkspaceStatusBar,
+  FloatingConsoleButton,
   ResourceInspectorDrawer,
   formatImageShort,
   formatMiddleTruncate,
@@ -270,6 +274,7 @@ export default function ClusterDetailPage() {
   const [rowMenuAnchorEl, setRowMenuAnchorEl] = useState<null | HTMLElement>(null);
   const [rowMenuResource, setRowMenuResource] = useState<any | null>(null);
   const [rowMenuTab, setRowMenuTab] = useState<number>(1);
+  const [workspaceMenuAnchorEl, setWorkspaceMenuAnchorEl] = useState<null | HTMLElement>(null);
 
   // Describe Dialog state
   const [describeDialogOpen, setDescribeDialogOpen] = useState<boolean>(false);
@@ -2648,6 +2653,18 @@ spec:
                 },
               }}
             >
+              <Tooltip title={liveWatchConnected ? 'Live Kubernetes watch stream connected' : 'Periodic cluster sync active'}>
+                <Box
+                  sx={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    bgcolor: liveWatchConnected ? '#10b981' : '#3b82f6',
+                    boxShadow: liveWatchConnected ? '0 0 6px rgba(16, 185, 129, 0.7)' : 'none',
+                  }}
+                />
+              </Tooltip>
               <Typography
                 variant="body2"
                 sx={{
@@ -2848,6 +2865,27 @@ spec:
           >
             Apply YAML
           </Button>
+
+          <Tooltip title="Workspace & account actions">
+            <IconButton
+              aria-label="Workspace and account menu"
+              onClick={(e) => setWorkspaceMenuAnchorEl(e.currentTarget)}
+              size="small"
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: 1.5,
+                p: 0.65,
+                color: 'text.secondary',
+                '&:hover': {
+                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  color: 'text.primary',
+                },
+              }}
+            >
+              <PersonOutlineRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Box>
       </Box>
 
@@ -4546,7 +4584,7 @@ spec:
 
               {/* TAB 26: VISUAL TOPOLOGY GRAPH */}
               {activeTab === 26 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 135px)', minHeight: 580 }}>
                   <ClusterTopologyGraph
                     clusterId={effectiveClusterId}
                     initialNamespace={selectedNamespace}
@@ -4562,7 +4600,7 @@ spec:
 
               {/* TAB 27: EMBEDDED SETTINGS VIEW */}
               {activeTab === 27 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 135px)', minHeight: 580 }}>
                   <SettingsDialog
                     open={true}
                     embedded={true}
@@ -4573,7 +4611,7 @@ spec:
 
               {/* TAB 28: EMBEDDED PORT FORWARD MANAGER */}
               {activeTab === 28 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 135px)', minHeight: 580 }}>
                   <PortForwardDrawer
                     open={true}
                     embedded={true}
@@ -4587,7 +4625,7 @@ spec:
 
               {/* TAB 30-39: EMBEDDED GITOPS ENGINE (FLUXCD) */}
               {[30, 33, 34, 35, 36, 37, 38, 39].includes(activeTab) && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 135px)', minHeight: 580 }}>
                   <GitOpsDashboard
                     clusterId={effectiveClusterId}
                     namespaces={namespaces}
@@ -4601,7 +4639,7 @@ spec:
 
               {/* TAB 32: EMBEDDED SECURITY POSTURE & CIS BENCHMARK AUDIT */}
               {activeTab === 32 && (
-                <Box sx={{ width: '100%', height: 'calc(100vh - 175px)', minHeight: 580 }}>
+                <Box sx={{ width: '100%', height: 'calc(100vh - 135px)', minHeight: 580 }}>
                   <SecurityPostureDrawer
                     open={true}
                     embedded={true}
@@ -4655,6 +4693,7 @@ spec:
                 borderColor: 'divider',
                 flexShrink: 0,
                 minHeight: 52,
+                pr: 10,
                 '.MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows': {
                   fontSize: '0.8rem',
                   fontWeight: 600,
@@ -4681,36 +4720,12 @@ spec:
         onFocus={() => setTopWindow('console')}
       />
 
-      {/* Docked Precision Bottom Status Bar */}
-      <WorkspaceStatusBar
-        clusterName={clusterMeta?.name || id}
-        namespace={selectedNamespace}
-        liveConnected={liveWatchConnected}
-        healthScore={healthData?.score}
+      {/* Bottom-Right Floating KubeConsole Launcher & Active Shell Pills */}
+      <FloatingConsoleButton
         isConsoleOpen={kubectlShellOpen && !kubectlShellMinimized}
         isConsoleConnected={kubectlShellOpen}
         isConsoleMinimized={kubectlShellOpen && kubectlShellMinimized}
         onToggleConsole={handleToggleConsole}
-        onOpenCommandPalette={() => setCommandPaletteOpen((prev) => !prev)}
-        onToggleTopology={() => setActiveTab((prev) => (prev === 26 ? 0 : 26))}
-        isTopologyActive={activeTab === 26}
-        onTogglePortForward={() => setActiveTab((prev) => (prev === 28 ? 0 : 28))}
-        activePortForwardsCount={activePortForwards.length}
-        onToggleGitOps={() => setActiveTab((prev) => (prev === 30 ? 0 : 30))}
-        isGitOpsActive={[30, 33, 34, 35, 36, 37, 38, 39].includes(activeTab)}
-        onToggleSecurityPosture={() => setActiveTab((prev) => (prev === 32 ? 0 : 32))}
-        isSecurityActive={activeTab === 32}
-        onCreateResource={() => {
-          setCreateDialogOpen(true);
-          setTopWindow('yamlCreate');
-        }}
-        onAddCluster={() => setAddClusterOpen(true)}
-        onSwitchCluster={() => setSwitchClusterOpen(true)}
-        onOpenSettings={() => {
-          setActiveTab(27);
-          setSearchQuery('');
-        }}
-        onLogout={() => logout()}
         execSessions={execSessions}
         onToggleSession={(sessionId) => {
           handleToggleExecSession(sessionId);
@@ -4718,6 +4733,75 @@ spec:
         }}
         onCloseSession={handleCloseExecSession}
       />
+
+      {/* Top-Right Workspace & Account Actions Menu */}
+      <Menu
+        anchorEl={workspaceMenuAnchorEl}
+        open={Boolean(workspaceMenuAnchorEl)}
+        onClose={() => setWorkspaceMenuAnchorEl(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{
+          paper: {
+            sx: {
+              mt: 0.75,
+              minWidth: 210,
+              borderRadius: 2,
+              border: '1px solid',
+              borderColor: 'divider',
+              bgcolor: isDark ? '#11151e' : '#ffffff',
+            },
+          },
+        }}
+      >
+        <MenuItem
+          onClick={() => {
+            setWorkspaceMenuAnchorEl(null);
+            setAddClusterOpen(true);
+          }}
+        >
+          <ListItemIcon>
+            <CloudUploadRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Connect New Cluster" />
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setWorkspaceMenuAnchorEl(null);
+            setSwitchClusterOpen(true);
+          }}
+        >
+          <ListItemIcon>
+            <SwapHorizRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Switch Cluster" />
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setWorkspaceMenuAnchorEl(null);
+            setActiveTab(27);
+            setSearchQuery('');
+          }}
+        >
+          <ListItemIcon>
+            <SettingsOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Workspace Settings" />
+        </MenuItem>
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setWorkspaceMenuAnchorEl(null);
+            logout();
+          }}
+          sx={{ color: 'error.main' }}
+        >
+          <ListItemIcon sx={{ color: 'error.main' }}>
+            <LogoutRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Sign Out" />
+        </MenuItem>
+      </Menu>
 
       {/* Shared Row Actions Overflow Menu */}
       <Menu

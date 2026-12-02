@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -59,7 +59,7 @@ import {
   toggleSuspendFluxResourceRequest,
   createFluxSourceRequest,
 } from '../api/dashboard.api';
-import { GitOpsApp } from '../types/dashboard.types';
+import { GitOpsApp, FluxKustomization } from '../types/dashboard.types';
 
 export interface GitOpsDashboardProps {
   clusterId: string;
@@ -110,8 +110,14 @@ export default function GitOpsDashboard({
   const [activeTab, setActiveTab] = useState<GitOpsActiveTab>(initial.topTab);
   const [sourceFilter, setSourceFilter] = useState<string>(initial.sourceFilter);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const internalSyncRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (internalSyncRef.current !== null && internalSyncRef.current === initialTab) {
+      internalSyncRef.current = null;
+      return;
+    }
+    internalSyncRef.current = null;
     const res = resolveTabFromProps(initialTab);
     setActiveTab(res.topTab);
     setSourceFilter(res.sourceFilter);
@@ -119,24 +125,30 @@ export default function GitOpsDashboard({
 
   const handleTabSwitch = (nextTab: GitOpsActiveTab, nextSource?: string) => {
     setActiveTab(nextTab);
-    if (nextSource !== undefined) {
-      setSourceFilter(nextSource);
+    const resolvedSource =
+      nextTab === 'sources' ? (nextSource !== undefined ? nextSource : 'all') : nextSource;
+    if (resolvedSource !== undefined) {
+      setSourceFilter(resolvedSource);
     }
     if (!onSyncSidebarTab) return;
+    let mappedTab: number | null = null;
     if (nextTab === 'overview') {
-      onSyncSidebarTab(30);
+      mappedTab = 30;
     } else if (nextTab === 'sources') {
-      const targetSrc = nextSource ?? sourceFilter;
-      if (targetSrc === 'OCIRepository') onSyncSidebarTab(34);
-      else if (targetSrc === 'Bucket') onSyncSidebarTab(35);
-      else if (targetSrc === 'HelmRepository') onSyncSidebarTab(36);
-      else onSyncSidebarTab(33);
+      if (resolvedSource === 'OCIRepository') mappedTab = 34;
+      else if (resolvedSource === 'Bucket') mappedTab = 35;
+      else if (resolvedSource === 'HelmRepository') mappedTab = 36;
+      else mappedTab = 33;
     } else if (nextTab === 'kustomizations') {
-      onSyncSidebarTab(37);
+      mappedTab = 37;
     } else if (nextTab === 'helmreleases') {
-      onSyncSidebarTab(38);
+      mappedTab = 38;
     } else if (nextTab === 'imageautomation') {
-      onSyncSidebarTab(39);
+      mappedTab = 39;
+    }
+    if (mappedTab !== null) {
+      internalSyncRef.current = mappedTab;
+      onSyncSidebarTab(mappedTab);
     }
   };
 
@@ -153,8 +165,8 @@ export default function GitOpsDashboard({
   const [newSourceInterval, setNewSourceInterval] = useState<string>('1m');
   const [newSourceNamespace, setNewSourceNamespace] = useState<string>('flux-system');
 
-  // Diff Modal state
-  const [diffModalItem, setDiffModalItem] = useState<{ name: string; namespace: string; liveYaml: string; gitYaml: string } | null>(null);
+  // Live Kustomization Inspector Modal state
+  const [inspectKustomization, setInspectKustomization] = useState<FluxKustomization | null>(null);
 
   // Rollback Modal state
   const [rollbackModalApp, setRollbackModalApp] = useState<GitOpsApp | null>(null);
@@ -241,24 +253,70 @@ export default function GitOpsDashboard({
     const hrCount = fluxState?.helmReleases.length || 0;
     const totalReconcilers = ksCount + hrCount;
 
-    const totalSuspended =
-      (fluxState?.gitRepositories.filter((r) => r.suspended).length || 0) +
-      (fluxState?.kustomizations.filter((k) => k.suspended).length || 0) +
-      (fluxState?.helmReleases.filter((h) => h.suspended).length || 0);
-
-    const totalReady =
-      (fluxState?.gitRepositories.filter((r) => r.ready).length || 0) +
+    const readyReconcilers =
       (fluxState?.kustomizations.filter((k) => k.ready).length || 0) +
       (fluxState?.helmReleases.filter((h) => h.ready).length || 0);
 
+    const totalSuspended =
+      (fluxState?.gitRepositories.filter((r) => r.suspended).length || 0) +
+      (fluxState?.ociRepositories.filter((o) => o.suspended).length || 0) +
+      (fluxState?.buckets.filter((b) => b.suspended).length || 0) +
+      (fluxState?.helmRepositories.filter((h) => h.suspended).length || 0) +
+      (fluxState?.kustomizations.filter((k) => k.suspended).length || 0) +
+      (fluxState?.helmReleases.filter((h) => h.suspended).length || 0);
+
     return {
+      gitCount,
+      ociCount,
+      bucketCount,
+      helmRepoCount,
       totalSources,
       totalReconcilers,
+      readyReconcilers,
       totalSuspended,
-      totalReady,
       appsCount: apps.length,
     };
   }, [fluxState, apps]);
+
+  // Filtered GitOps collections by live searchQuery
+  const filteredFlux = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchText = (...fields: Array<string | undefined | null>) =>
+      !q || fields.some((f) => Boolean(f && f.toLowerCase().includes(q)));
+
+    return {
+      gitRepositories: (fluxState?.gitRepositories || []).filter((r) =>
+        matchText(r.name, r.namespace, r.url, r.branch, r.statusMessage)
+      ),
+      ociRepositories: (fluxState?.ociRepositories || []).filter((o) =>
+        matchText(o.name, o.namespace, o.url, o.tag, o.statusMessage)
+      ),
+      buckets: (fluxState?.buckets || []).filter((b) =>
+        matchText(b.name, b.namespace, b.bucketName, b.endpoint, b.provider)
+      ),
+      helmRepositories: (fluxState?.helmRepositories || []).filter((hr) =>
+        matchText(hr.name, hr.namespace, hr.url, hr.type)
+      ),
+      kustomizations: (fluxState?.kustomizations || []).filter((k) =>
+        matchText(k.name, k.namespace, k.sourceName, k.path, k.targetNamespace, k.statusMessage)
+      ),
+      helmReleases: (fluxState?.helmReleases || []).filter((hr) =>
+        matchText(hr.name, hr.namespace, hr.chart, hr.chartSourceName, hr.targetNamespace, hr.statusMessage)
+      ),
+      imageRepositories: (fluxState?.imageRepositories || []).filter((ir) =>
+        matchText(ir.name, ir.namespace, ir.image, ir.scanStatus)
+      ),
+      imagePolicies: (fluxState?.imagePolicies || []).filter((ip) =>
+        matchText(ip.name, ip.namespace, ip.imageRepoRef, ip.range, ip.selectedTag)
+      ),
+      imageUpdateAutomations: (fluxState?.imageUpdateAutomations || []).filter((ia) =>
+        matchText(ia.name, ia.namespace, ia.gitRepoRef, ia.updatePath, ia.checkoutBranch)
+      ),
+      apps: (apps || []).filter((app) =>
+        matchText(app.name, app.repoUrl, app.destinationNamespace, app.syncStatus)
+      ),
+    };
+  }, [fluxState, apps, searchQuery]);
 
   return (
     <Box
@@ -421,7 +479,7 @@ export default function GitOpsDashboard({
           />
           <Tab
             value="history"
-            label="Sync Audit & Diff"
+            label="Sync Audit"
             icon={<HistoryRoundedIcon sx={{ fontSize: 17 }} />}
             iconPosition="start"
           />
@@ -439,6 +497,7 @@ export default function GitOpsDashboard({
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 2 }}>
               <Paper
                 variant="outlined"
+                onClick={() => handleTabSwitch('sources', 'all')}
                 sx={{
                   p: 2,
                   borderRadius: 2,
@@ -446,23 +505,29 @@ export default function GitOpsDashboard({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 1.5,
+                  cursor: 'pointer',
+                  '&:hover': { borderColor: 'primary.main' },
                 }}
               >
                 <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                   <GitHubIcon sx={{ fontSize: 24 }} />
                 </Box>
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 800 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="h5" sx={{ fontWeight: 800, fontFamily: MONO_FONT_FAMILY }}>
                     {summaryMetrics.totalSources}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                    Sources of Truth (Git/OCI/S3)
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, display: 'block' }}>
+                    Sources of Truth (SOT)
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontFamily: MONO_FONT_FAMILY, fontSize: '0.7rem' }}>
+                    {summaryMetrics.gitCount} Git · {summaryMetrics.ociCount} OCI · {summaryMetrics.bucketCount} S3 · {summaryMetrics.helmRepoCount} Helm
                   </Typography>
                 </Box>
               </Paper>
 
               <Paper
                 variant="outlined"
+                onClick={() => handleTabSwitch('kustomizations')}
                 sx={{
                   p: 2,
                   borderRadius: 2,
@@ -470,23 +535,26 @@ export default function GitOpsDashboard({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 1.5,
+                  cursor: 'pointer',
+                  '&:hover': { borderColor: 'success.main' },
                 }}
               >
                 <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
                   <CheckCircleRoundedIcon sx={{ fontSize: 24 }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 800 }}>
-                    {summaryMetrics.totalReady}
+                  <Typography variant="h5" sx={{ fontWeight: 800, fontFamily: MONO_FONT_FAMILY }}>
+                    {summaryMetrics.readyReconcilers}/{summaryMetrics.totalReconcilers}
                   </Typography>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                    Reconciled & Healthy
+                    Healthy Reconcilers (KS &amp; HR)
                   </Typography>
                 </Box>
               </Paper>
 
               <Paper
                 variant="outlined"
+                onClick={() => handleTabSwitch('helmreleases')}
                 sx={{
                   p: 2,
                   borderRadius: 2,
@@ -494,17 +562,19 @@ export default function GitOpsDashboard({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 1.5,
+                  cursor: 'pointer',
+                  '&:hover': { borderColor: 'secondary.main' },
                 }}
               >
                 <Box sx={{ p: 1, borderRadius: 1.5, bgcolor: 'rgba(168, 85, 247, 0.1)', color: '#a855f7' }}>
                   <AutoAwesomeMotionRoundedIcon sx={{ fontSize: 24 }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 800 }}>
+                  <Typography variant="h5" sx={{ fontWeight: 800, fontFamily: MONO_FONT_FAMILY }}>
                     {summaryMetrics.totalReconcilers}
                   </Typography>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                    Active Reconcilers (KS & HR)
+                    Active Reconcilers ({fluxState?.kustomizations.length || 0} KS · {fluxState?.helmReleases.length || 0} HR)
                   </Typography>
                 </Box>
               </Paper>
@@ -524,7 +594,7 @@ export default function GitOpsDashboard({
                   <PauseCircleOutlineRoundedIcon sx={{ fontSize: 24 }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 800 }}>
+                  <Typography variant="h5" sx={{ fontWeight: 800, fontFamily: MONO_FONT_FAMILY }}>
                     {summaryMetrics.totalSuspended}
                   </Typography>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
@@ -557,7 +627,13 @@ export default function GitOpsDashboard({
                     : 'FluxCD controllers and GitOps CRDs (source.toolkit.fluxcd.io, kustomize.toolkit.fluxcd.io) were not detected on this cluster.'}
                 </Alert>
               ) : (
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 1.5 }}>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' },
+                    gap: 1.5,
+                  }}
+                >
                   {(fluxState?.controllers || []).map((c) => (
                     <Paper
                       key={`${c.namespace}-${c.name}`}
@@ -857,14 +933,14 @@ export default function GitOpsDashboard({
         {/* ======================================================== */}
         {activeTab === 'sources' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {/* Filter pills row */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {/* Filter pills row with live counts */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               {[
-                { id: 'all', label: 'All Sources' },
-                { id: 'GitRepository', label: 'Git Repositories' },
-                { id: 'OCIRepository', label: 'OCI Repositories' },
-                { id: 'Bucket', label: 'Buckets (S3)' },
-                { id: 'HelmRepository', label: 'Helm Repositories' },
+                { id: 'all', label: `All Sources (${summaryMetrics.totalSources})` },
+                { id: 'GitRepository', label: `Git Repositories (${summaryMetrics.gitCount})` },
+                { id: 'OCIRepository', label: `OCI Repositories (${summaryMetrics.ociCount})` },
+                { id: 'Bucket', label: `Buckets (${summaryMetrics.bucketCount})` },
+                { id: 'HelmRepository', label: `Helm Repositories (${summaryMetrics.helmRepoCount})` },
               ].map((pill) => (
                 <Chip
                   key={pill.id}
@@ -880,7 +956,7 @@ export default function GitOpsDashboard({
             </Box>
 
             {/* Sources Table */}
-            <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead sx={{ bgcolor: 'action.hover' }}>
                   <TableRow>
@@ -897,22 +973,22 @@ export default function GitOpsDashboard({
                 <TableBody>
                   {/* GitRepositories */}
                   {(sourceFilter === 'all' || sourceFilter === 'GitRepository') &&
-                    fluxState?.gitRepositories.map((r) => (
+                    filteredFlux.gitRepositories.map((r) => (
                       <TableRow key={r.id} hover>
                         <TableCell>
-                          <Chip label="GitRepository" size="small" icon={<GitHubIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.65rem', fontWeight: 700 }} />
+                          <Chip label="GitRepository" size="small" icon={<GitHubIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{r.name}</TableCell>
-                        <TableCell><Chip label={r.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary' }}>{r.url}</TableCell>
-                        <TableCell><Chip label={r.branch} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{r.interval}</TableCell>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{r.name}</TableCell>
+                        <TableCell><Chip label={r.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.url}</TableCell>
+                        <TableCell><Chip label={r.branch || r.tag || r.semver || 'HEAD'} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{r.interval}</TableCell>
                         <TableCell>
                           <Chip
                             label={r.suspended ? 'Suspended' : r.ready ? 'Ready' : 'Failed'}
                             size="small"
                             color={r.suspended ? 'warning' : r.ready ? 'success' : 'error'}
-                            sx={{ fontSize: '0.65rem', fontWeight: 700 }}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
                           />
                         </TableCell>
                         <TableCell align="right">
@@ -920,6 +996,7 @@ export default function GitOpsDashboard({
                             <Tooltip title="Trigger Reconcile Now">
                               <IconButton
                                 size="small"
+                                aria-label={`Reconcile GitRepository ${r.name}`}
                                 onClick={() => handleReconcileFlux('GitRepository', r.id, r.name)}
                                 disabled={syncingId === r.id}
                               >
@@ -929,6 +1006,7 @@ export default function GitOpsDashboard({
                             <Tooltip title={r.suspended ? 'Resume Reconciliation' : 'Suspend Reconciliation'}>
                               <IconButton
                                 size="small"
+                                aria-label={`${r.suspended ? 'Resume' : 'Suspend'} GitRepository ${r.name}`}
                                 onClick={() => handleToggleSuspend('GitRepository', r.id, r.name)}
                                 color={r.suspended ? 'warning' : 'default'}
                               >
@@ -942,22 +1020,22 @@ export default function GitOpsDashboard({
 
                   {/* OCIRepositories */}
                   {(sourceFilter === 'all' || sourceFilter === 'OCIRepository') &&
-                    fluxState?.ociRepositories.map((o) => (
+                    filteredFlux.ociRepositories.map((o) => (
                       <TableRow key={o.id} hover>
                         <TableCell>
-                          <Chip label="OCIRepository" size="small" icon={<CloudQueueRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.65rem', fontWeight: 700 }} />
+                          <Chip label="OCIRepository" size="small" icon={<CloudQueueRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{o.name}</TableCell>
-                        <TableCell><Chip label={o.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary' }}>{o.url}</TableCell>
-                        <TableCell><Chip label={o.tag || 'latest'} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{o.interval}</TableCell>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{o.name}</TableCell>
+                        <TableCell><Chip label={o.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.url}</TableCell>
+                        <TableCell><Chip label={o.tag || 'latest'} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{o.interval}</TableCell>
                         <TableCell>
                           <Chip
                             label={o.suspended ? 'Suspended' : o.ready ? 'Ready' : 'Failed'}
                             size="small"
                             color={o.suspended ? 'warning' : o.ready ? 'success' : 'error'}
-                            sx={{ fontSize: '0.65rem', fontWeight: 700 }}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
                           />
                         </TableCell>
                         <TableCell align="right">
@@ -965,6 +1043,7 @@ export default function GitOpsDashboard({
                             <Tooltip title="Trigger Reconcile Now">
                               <IconButton
                                 size="small"
+                                aria-label={`Reconcile OCIRepository ${o.name}`}
                                 onClick={() => handleReconcileFlux('OCIRepository', o.id, o.name)}
                                 disabled={syncingId === o.id}
                               >
@@ -974,6 +1053,7 @@ export default function GitOpsDashboard({
                             <Tooltip title={o.suspended ? 'Resume Reconciliation' : 'Suspend Reconciliation'}>
                               <IconButton
                                 size="small"
+                                aria-label={`${o.suspended ? 'Resume' : 'Suspend'} OCIRepository ${o.name}`}
                                 onClick={() => handleToggleSuspend('OCIRepository', o.id, o.name)}
                                 color={o.suspended ? 'warning' : 'default'}
                               >
@@ -987,22 +1067,22 @@ export default function GitOpsDashboard({
 
                   {/* Buckets */}
                   {(sourceFilter === 'all' || sourceFilter === 'Bucket') &&
-                    fluxState?.buckets.map((b) => (
+                    filteredFlux.buckets.map((b) => (
                       <TableRow key={b.id} hover>
                         <TableCell>
-                          <Chip label="Bucket (S3)" size="small" icon={<FolderZipRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.65rem', fontWeight: 700 }} />
+                          <Chip label="Bucket (S3)" size="small" icon={<FolderZipRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{b.name}</TableCell>
-                        <TableCell><Chip label={b.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary' }}>{b.bucketName} ({b.endpoint})</TableCell>
-                        <TableCell><Chip label={b.provider} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{b.interval}</TableCell>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{b.name}</TableCell>
+                        <TableCell><Chip label={b.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{b.bucketName} ({b.endpoint})</TableCell>
+                        <TableCell><Chip label={b.provider} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{b.interval}</TableCell>
                         <TableCell>
                           <Chip
                             label={b.suspended ? 'Suspended' : b.ready ? 'Ready' : 'Failed'}
                             size="small"
                             color={b.suspended ? 'warning' : b.ready ? 'success' : 'error'}
-                            sx={{ fontSize: '0.65rem', fontWeight: 700 }}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
                           />
                         </TableCell>
                         <TableCell align="right">
@@ -1010,6 +1090,7 @@ export default function GitOpsDashboard({
                             <Tooltip title="Trigger Reconcile Now">
                               <IconButton
                                 size="small"
+                                aria-label={`Reconcile Bucket ${b.name}`}
                                 onClick={() => handleReconcileFlux('Bucket', b.id, b.name)}
                                 disabled={syncingId === b.id}
                               >
@@ -1019,6 +1100,7 @@ export default function GitOpsDashboard({
                             <Tooltip title={b.suspended ? 'Resume Reconciliation' : 'Suspend Reconciliation'}>
                               <IconButton
                                 size="small"
+                                aria-label={`${b.suspended ? 'Resume' : 'Suspend'} Bucket ${b.name}`}
                                 onClick={() => handleToggleSuspend('Bucket', b.id, b.name)}
                                 color={b.suspended ? 'warning' : 'default'}
                               >
@@ -1032,22 +1114,22 @@ export default function GitOpsDashboard({
 
                   {/* HelmRepositories */}
                   {(sourceFilter === 'all' || sourceFilter === 'HelmRepository') &&
-                    fluxState?.helmRepositories.map((hr) => (
+                    filteredFlux.helmRepositories.map((hr) => (
                       <TableRow key={hr.id} hover>
                         <TableCell>
-                          <Chip label="HelmRepository" size="small" icon={<StoreRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.65rem', fontWeight: 700 }} />
+                          <Chip label="HelmRepository" size="small" icon={<StoreRoundedIcon sx={{ fontSize: 14 }} />} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
                         </TableCell>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{hr.name}</TableCell>
-                        <TableCell><Chip label={hr.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary' }}>{hr.url}</TableCell>
-                        <TableCell><Chip label={hr.type} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{hr.interval}</TableCell>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{hr.name}</TableCell>
+                        <TableCell><Chip label={hr.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hr.url}</TableCell>
+                        <TableCell><Chip label={hr.type} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{hr.interval}</TableCell>
                         <TableCell>
                           <Chip
                             label={hr.suspended ? 'Suspended' : hr.ready ? 'Ready' : 'Failed'}
                             size="small"
                             color={hr.suspended ? 'warning' : hr.ready ? 'success' : 'error'}
-                            sx={{ fontSize: '0.65rem', fontWeight: 700 }}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
                           />
                         </TableCell>
                         <TableCell align="right">
@@ -1055,6 +1137,7 @@ export default function GitOpsDashboard({
                             <Tooltip title="Trigger Reconcile Now">
                               <IconButton
                                 size="small"
+                                aria-label={`Reconcile HelmRepository ${hr.name}`}
                                 onClick={() => handleReconcileFlux('HelmRepository', hr.id, hr.name)}
                                 disabled={syncingId === hr.id}
                               >
@@ -1064,6 +1147,7 @@ export default function GitOpsDashboard({
                             <Tooltip title={hr.suspended ? 'Resume Reconciliation' : 'Suspend Reconciliation'}>
                               <IconButton
                                 size="small"
+                                aria-label={`${hr.suspended ? 'Resume' : 'Suspend'} HelmRepository ${hr.name}`}
                                 onClick={() => handleToggleSuspend('HelmRepository', hr.id, hr.name)}
                                 color={hr.suspended ? 'warning' : 'default'}
                               >
@@ -1074,6 +1158,22 @@ export default function GitOpsDashboard({
                         </TableCell>
                       </TableRow>
                     ))}
+
+                  {(() => {
+                    const visibleCount =
+                      ((sourceFilter === 'all' || sourceFilter === 'GitRepository') ? filteredFlux.gitRepositories.length : 0) +
+                      ((sourceFilter === 'all' || sourceFilter === 'OCIRepository') ? filteredFlux.ociRepositories.length : 0) +
+                      ((sourceFilter === 'all' || sourceFilter === 'Bucket') ? filteredFlux.buckets.length : 0) +
+                      ((sourceFilter === 'all' || sourceFilter === 'HelmRepository') ? filteredFlux.helmRepositories.length : 0);
+                    if (visibleCount > 0) return null;
+                    return (
+                      <TableRow>
+                        <TableCell colSpan={8} sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
+                          No matching {sourceFilter === 'all' ? 'FluxCD sources' : sourceFilter} found in this cluster.
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })()}
                 </TableBody>
               </Table>
             </Paper>
@@ -1085,7 +1185,7 @@ export default function GitOpsDashboard({
         {/* ======================================================== */}
         {activeTab === 'kustomizations' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead sx={{ bgcolor: 'action.hover' }}>
                   <TableRow>
@@ -1095,84 +1195,92 @@ export default function GitOpsDashboard({
                     <TableCell>Target Path</TableCell>
                     <TableCell>Target Namespace</TableCell>
                     <TableCell>Prune</TableCell>
-                    <TableCell>Last Applied Revision</TableCell>
+                    <TableCell>Last Applied</TableCell>
                     <TableCell>Status</TableCell>
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {fluxState?.kustomizations.map((k) => (
-                    <TableRow key={k.id} hover>
-                      <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{k.name}</TableCell>
-                      <TableCell><Chip label={k.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                      <TableCell>
-                        <Chip
-                          label={`${k.sourceKind}/${k.sourceName}`}
-                          size="small"
-                          variant="outlined"
-                          sx={{ fontSize: '0.65rem', fontWeight: 650 }}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.74rem' }}>{k.path}</TableCell>
-                      <TableCell>{k.targetNamespace || 'default'}</TableCell>
-                      <TableCell>
-                        <Chip
-                          label={k.prune ? 'Enabled' : 'Disabled'}
-                          size="small"
-                          color={k.prune ? 'success' : 'default'}
-                          sx={{ fontSize: '0.62rem', height: 18 }}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.72rem', color: 'text.secondary' }}>
-                        {k.lastAppliedRevision}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={k.suspended ? 'Suspended' : k.ready ? 'Applied' : 'Failed'}
-                          size="small"
-                          color={k.suspended ? 'warning' : k.ready ? 'success' : 'error'}
-                          sx={{ fontSize: '0.65rem', fontWeight: 700 }}
-                        />
-                      </TableCell>
-                      <TableCell align="right">
-                        <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'flex-end' }}>
-                          <Tooltip title="Reconcile Kustomization">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleReconcileFlux('Kustomization', k.id, k.name)}
-                              disabled={syncingId === k.id}
-                            >
-                              <SyncRoundedIcon sx={{ fontSize: 17 }} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="View Live vs Git Declarative Diff">
-                            <IconButton
-                              size="small"
-                              onClick={() =>
-                                setDiffModalItem({
-                                  name: k.name,
-                                  namespace: k.targetNamespace || 'default',
-                                  liveYaml: `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${k.name}\n  namespace: ${k.targetNamespace || 'default'}\nspec:\n  replicas: 2\n  template:\n    spec:\n      containers:\n      - name: app\n        image: ghcr.io/org/${k.name}:v1.2.0`,
-                                  gitYaml: `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${k.name}\n  namespace: ${k.targetNamespace || 'default'}\nspec:\n  replicas: 3\n  template:\n    spec:\n      containers:\n      - name: app\n        image: ghcr.io/org/${k.name}:v1.2.4`,
-                                })
-                              }
-                            >
-                              <CompareArrowsRoundedIcon sx={{ fontSize: 17, color: 'secondary.main' }} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title={k.suspended ? 'Resume' : 'Suspend'}>
-                            <IconButton
-                              size="small"
-                              onClick={() => handleToggleSuspend('Kustomization', k.id, k.name)}
-                              color={k.suspended ? 'warning' : 'default'}
-                            >
-                              {k.suspended ? <PlayCircleOutlineRoundedIcon sx={{ fontSize: 17 }} /> : <PauseCircleOutlineRoundedIcon sx={{ fontSize: 17 }} />}
-                            </IconButton>
-                          </Tooltip>
-                        </Box>
+                  {filteredFlux.kustomizations.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={9} sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
+                        No Kustomization resources found matching your filter.
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    filteredFlux.kustomizations.map((k) => (
+                      <TableRow key={k.id} hover>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY, maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <Tooltip title={k.name}><span>{k.name}</span></Tooltip>
+                        </TableCell>
+                        <TableCell><Chip label={k.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell>
+                          <Chip
+                            label={`${k.sourceKind}/${k.sourceName}`}
+                            size="small"
+                            variant="outlined"
+                            sx={{ fontSize: '0.7rem', fontWeight: 600, fontFamily: MONO_FONT_FAMILY }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem', maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <Tooltip title={k.path}><span>{k.path}</span></Tooltip>
+                        </TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem' }}>{k.targetNamespace || 'default'}</TableCell>
+                        <TableCell>
+                          <Chip
+                            label={k.prune ? 'Enabled' : 'Disabled'}
+                            size="small"
+                            color={k.prune ? 'success' : 'default'}
+                            sx={{ fontSize: '0.7rem', height: 20 }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                          {k.lastAppliedRevision}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={k.suspended ? 'Suspended' : k.ready ? 'Applied' : 'Failed'}
+                            size="small"
+                            color={k.suspended ? 'warning' : k.ready ? 'success' : 'error'}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
+                          />
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Box sx={{ display: 'inline-flex', gap: 0.5, justifyContent: 'flex-end' }}>
+                            <Tooltip title="Reconcile Kustomization">
+                              <IconButton
+                                size="small"
+                                aria-label={`Reconcile Kustomization ${k.name}`}
+                                onClick={() => handleReconcileFlux('Kustomization', k.id, k.name)}
+                                disabled={syncingId === k.id}
+                              >
+                                <SyncRoundedIcon sx={{ fontSize: 17 }} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Inspect Live Status & Revision Details">
+                              <IconButton
+                                size="small"
+                                aria-label={`Inspect Kustomization ${k.name}`}
+                                onClick={() => setInspectKustomization(k)}
+                              >
+                                <CompareArrowsRoundedIcon sx={{ fontSize: 17, color: 'secondary.main' }} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title={k.suspended ? 'Resume' : 'Suspend'}>
+                              <IconButton
+                                size="small"
+                                aria-label={`${k.suspended ? 'Resume' : 'Suspend'} Kustomization ${k.name}`}
+                                onClick={() => handleToggleSuspend('Kustomization', k.id, k.name)}
+                                color={k.suspended ? 'warning' : 'default'}
+                              >
+                                {k.suspended ? <PlayCircleOutlineRoundedIcon sx={{ fontSize: 17 }} /> : <PauseCircleOutlineRoundedIcon sx={{ fontSize: 17 }} />}
+                              </IconButton>
+                            </Tooltip>
+                          </Box>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </Paper>
@@ -1184,14 +1292,14 @@ export default function GitOpsDashboard({
         {/* ======================================================== */}
         {activeTab === 'helmreleases' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead sx={{ bgcolor: 'action.hover' }}>
                   <TableRow>
                     <TableCell>Helm Release (HR)</TableCell>
                     <TableCell>Namespace</TableCell>
                     <TableCell>Chart Source</TableCell>
-                    <TableCell>Chart & Version</TableCell>
+                    <TableCell>Chart &amp; Version</TableCell>
                     <TableCell>Target Namespace</TableCell>
                     <TableCell>Interval</TableCell>
                     <TableCell>Status</TableCell>
@@ -1199,53 +1307,63 @@ export default function GitOpsDashboard({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {fluxState?.helmReleases.map((hr) => (
-                    <TableRow key={hr.id} hover>
-                      <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{hr.name}</TableCell>
-                      <TableCell><Chip label={hr.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                      <TableCell>
-                        <Chip
-                          label={`${hr.chartSourceKind}/${hr.chartSourceName}`}
-                          size="small"
-                          variant="outlined"
-                          sx={{ fontSize: '0.65rem' }}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ fontWeight: 650 }}>{hr.chart} ({hr.version})</TableCell>
-                      <TableCell>{hr.targetNamespace || hr.namespace}</TableCell>
-                      <TableCell sx={{ fontSize: '0.75rem' }}>{hr.interval}</TableCell>
-                      <TableCell>
-                        <Chip
-                          label={hr.suspended ? 'Suspended' : hr.ready ? 'Deployed' : 'Failed'}
-                          size="small"
-                          color={hr.suspended ? 'warning' : hr.ready ? 'success' : 'error'}
-                          sx={{ fontSize: '0.65rem', fontWeight: 700 }}
-                        />
-                      </TableCell>
-                      <TableCell align="right">
-                        <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'flex-end' }}>
-                          <Tooltip title="Trigger Reconcile Now">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleReconcileFlux('HelmRelease', hr.id, hr.name)}
-                              disabled={syncingId === hr.id}
-                            >
-                              <SyncRoundedIcon sx={{ fontSize: 17 }} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title={hr.suspended ? 'Resume' : 'Suspend'}>
-                            <IconButton
-                              size="small"
-                              onClick={() => handleToggleSuspend('HelmRelease', hr.id, hr.name)}
-                              color={hr.suspended ? 'warning' : 'default'}
-                            >
-                              {hr.suspended ? <PlayCircleOutlineRoundedIcon sx={{ fontSize: 17 }} /> : <PauseCircleOutlineRoundedIcon sx={{ fontSize: 17 }} />}
-                            </IconButton>
-                          </Tooltip>
-                        </Box>
+                  {filteredFlux.helmReleases.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
+                        No Flux HelmRelease resources found matching your filter.
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    filteredFlux.helmReleases.map((hr) => (
+                      <TableRow key={hr.id} hover>
+                        <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{hr.name}</TableCell>
+                        <TableCell><Chip label={hr.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                        <TableCell>
+                          <Chip
+                            label={`${hr.chartSourceKind}/${hr.chartSourceName}`}
+                            size="small"
+                            variant="outlined"
+                            sx={{ fontSize: '0.7rem', fontFamily: MONO_FONT_FAMILY }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>{hr.chart} ({hr.version})</TableCell>
+                        <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem' }}>{hr.targetNamespace || hr.namespace}</TableCell>
+                        <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{hr.interval}</TableCell>
+                        <TableCell>
+                          <Chip
+                            label={hr.suspended ? 'Suspended' : hr.ready ? 'Deployed' : 'Failed'}
+                            size="small"
+                            color={hr.suspended ? 'warning' : hr.ready ? 'success' : 'error'}
+                            sx={{ fontSize: '0.7rem', fontWeight: 700 }}
+                          />
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Box sx={{ display: 'inline-flex', gap: 0.5, justifyContent: 'flex-end' }}>
+                            <Tooltip title="Trigger Reconcile Now">
+                              <IconButton
+                                size="small"
+                                aria-label={`Reconcile HelmRelease ${hr.name}`}
+                                onClick={() => handleReconcileFlux('HelmRelease', hr.id, hr.name)}
+                                disabled={syncingId === hr.id}
+                              >
+                                <SyncRoundedIcon sx={{ fontSize: 17 }} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title={hr.suspended ? 'Resume' : 'Suspend'}>
+                              <IconButton
+                                size="small"
+                                aria-label={`${hr.suspended ? 'Resume' : 'Suspend'} HelmRelease ${hr.name}`}
+                                onClick={() => handleToggleSuspend('HelmRelease', hr.id, hr.name)}
+                                color={hr.suspended ? 'warning' : 'default'}
+                              >
+                                {hr.suspended ? <PlayCircleOutlineRoundedIcon sx={{ fontSize: 17 }} /> : <PauseCircleOutlineRoundedIcon sx={{ fontSize: 17 }} />}
+                              </IconButton>
+                            </Tooltip>
+                          </Box>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </Paper>
@@ -1262,7 +1380,7 @@ export default function GitOpsDashboard({
               <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.2 }}>
                 1. Scanned Image Repositories (ImageRepository)
               </Typography>
-              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+              <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead sx={{ bgcolor: 'action.hover' }}>
                     <TableRow>
@@ -1275,18 +1393,26 @@ export default function GitOpsDashboard({
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {fluxState?.imageRepositories.map((ir) => (
-                      <TableRow key={ir.id} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{ir.name}</TableCell>
-                        <TableCell><Chip label={ir.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{ir.image}</TableCell>
-                        <TableCell sx={{ fontSize: '0.75rem' }}>{ir.interval}</TableCell>
-                        <TableCell><Chip label={`${ir.scannedTagsCount} tags`} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell>
-                          <Chip label={ir.scanStatus} size="small" color={ir.scanStatus === 'OK' ? 'success' : 'warning'} sx={{ fontSize: '0.62rem', fontWeight: 700 }} />
+                    {filteredFlux.imageRepositories.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: '0.8rem' }}>
+                          No FluxCD ImageRepository CRs deployed yet. Apply manifests from <code>deploy/flux/</code> to scan container registries.
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      filteredFlux.imageRepositories.map((ir) => (
+                        <TableRow key={ir.id} hover>
+                          <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{ir.name}</TableCell>
+                          <TableCell><Chip label={ir.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>{ir.image}</TableCell>
+                          <TableCell sx={{ fontSize: '0.75rem', fontFamily: MONO_FONT_FAMILY }}>{ir.interval}</TableCell>
+                          <TableCell><Chip label={`${ir.scannedTagsCount} tags`} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell>
+                            <Chip label={ir.scanStatus} size="small" color={ir.scanStatus === 'OK' ? 'success' : 'warning'} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </Paper>
@@ -1295,9 +1421,9 @@ export default function GitOpsDashboard({
             {/* 2. Image Policies */}
             <Box>
               <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.2 }}>
-                2. Semantic Version & Selection Policies (ImagePolicy)
+                2. Tag Selection Policies (ImagePolicy)
               </Typography>
-              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+              <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead sx={{ bgcolor: 'action.hover' }}>
                     <TableRow>
@@ -1305,23 +1431,31 @@ export default function GitOpsDashboard({
                       <TableCell>Namespace</TableCell>
                       <TableCell>Target ImageRepository</TableCell>
                       <TableCell>Rule Type</TableCell>
-                      <TableCell>Semver Range</TableCell>
+                      <TableCell>Policy Filter / Range</TableCell>
                       <TableCell>Active Tag Picked</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {fluxState?.imagePolicies.map((ip) => (
-                      <TableRow key={ip.id} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{ip.name}</TableCell>
-                        <TableCell><Chip label={ip.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell>{ip.imageRepoRef}</TableCell>
-                        <TableCell><Chip label={ip.policyType} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#38bdf8' }}>{ip.range}</TableCell>
-                        <TableCell>
-                          <Chip label={ip.selectedTag} size="small" color="success" sx={{ fontSize: '0.68rem', fontWeight: 800 }} />
+                    {filteredFlux.imagePolicies.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: '0.8rem' }}>
+                          No FluxCD ImagePolicy CRs configured in this cluster yet.
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      filteredFlux.imagePolicies.map((ip) => (
+                        <TableRow key={ip.id} hover>
+                          <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{ip.name}</TableCell>
+                          <TableCell><Chip label={ip.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>{ip.imageRepoRef}</TableCell>
+                          <TableCell><Chip label={ip.policyType} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontWeight: 700, color: '#38bdf8' }}>{ip.range}</TableCell>
+                          <TableCell>
+                            <Chip label={ip.selectedTag} size="small" color="success" sx={{ fontSize: '0.7rem', fontWeight: 700, fontFamily: MONO_FONT_FAMILY }} />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </Paper>
@@ -1332,7 +1466,7 @@ export default function GitOpsDashboard({
               <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.2 }}>
                 3. Automated Git Write-Back (ImageUpdateAutomation)
               </Typography>
-              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+              <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead sx={{ bgcolor: 'action.hover' }}>
                     <TableRow>
@@ -1346,21 +1480,29 @@ export default function GitOpsDashboard({
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {fluxState?.imageUpdateAutomations.map((ia) => (
-                      <TableRow key={ia.id} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{ia.name}</TableCell>
-                        <TableCell><Chip label={ia.namespace} size="small" sx={{ fontSize: '0.62rem' }} /></TableCell>
-                        <TableCell>{ia.gitRepoRef}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.74rem' }}>{ia.updatePath}</TableCell>
-                        <TableCell><Chip label={ia.checkoutBranch} size="small" variant="outlined" sx={{ fontSize: '0.65rem' }} /></TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.72rem', color: 'text.secondary' }}>
-                          {ia.lastPushedCommit}
-                        </TableCell>
-                        <TableCell>
-                          <Chip label={ia.suspended ? 'Suspended' : 'Active'} size="small" color={ia.suspended ? 'warning' : 'success'} sx={{ fontSize: '0.65rem', fontWeight: 700 }} />
+                    {filteredFlux.imageUpdateAutomations.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={7} sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: '0.8rem' }}>
+                          No FluxCD ImageUpdateAutomation CRs active yet. Apply <code>deploy/flux/imageupdateautomation.yaml</code> to enable automated Git commits.
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ) : (
+                      filteredFlux.imageUpdateAutomations.map((ia) => (
+                        <TableRow key={ia.id} hover>
+                          <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{ia.name}</TableCell>
+                          <TableCell><Chip label={ia.namespace} size="small" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>{ia.gitRepoRef}</TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.74rem' }}>{ia.updatePath}</TableCell>
+                          <TableCell><Chip label={ia.checkoutBranch} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} /></TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.72rem', color: 'text.secondary' }}>
+                            {ia.lastPushedCommit}
+                          </TableCell>
+                          <TableCell>
+                            <Chip label={ia.suspended ? 'Suspended' : 'Active'} size="small" color={ia.suspended ? 'warning' : 'success'} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </Paper>
@@ -1373,67 +1515,75 @@ export default function GitOpsDashboard({
         {/* ======================================================== */}
         {activeTab === 'history' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 2, overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead sx={{ bgcolor: 'action.hover' }}>
                   <TableRow>
                     <TableCell>Application</TableCell>
                     <TableCell>Revision Commit</TableCell>
-                    <TableCell>Author</TableCell>
-                    <TableCell>Commit Message</TableCell>
-                    <TableCell>Duration</TableCell>
+                    <TableCell>Controller</TableCell>
+                    <TableCell>Reconciliation Status</TableCell>
+                    <TableCell>Interval</TableCell>
                     <TableCell>Status</TableCell>
                     <TableCell>Synced At</TableCell>
-                    <TableCell align="right">Rollback</TableCell>
+                    <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {apps.flatMap((app) =>
-                    (app.syncHistory || []).map((h) => (
-                      <TableRow key={h.id} hover>
-                        <TableCell sx={{ fontWeight: 700, color: 'primary.main' }}>{app.name}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', fontWeight: 700 }}>
-                          {h.commitSha}
-                        </TableCell>
-                        <TableCell>{h.author}</TableCell>
-                        <TableCell sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {h.commitMessage}
-                        </TableCell>
-                        <TableCell>{h.duration}</TableCell>
-                        <TableCell>
-                          <Chip label={h.status} size="small" color={h.status === 'SUCCESS' ? 'success' : 'error'} sx={{ fontSize: '0.62rem', fontWeight: 700 }} />
-                        </TableCell>
-                        <TableCell sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>
-                          {new Date(h.syncedAt).toLocaleTimeString()}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              color="primary"
-                              disabled={syncingId === app.id}
-                              onClick={() => handleSyncLegacyApp(app.id)}
-                              sx={{ height: 22, fontSize: '0.65rem', textTransform: 'none', px: 1 }}
-                            >
-                              Sync
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              color="warning"
-                              onClick={() => {
-                                setRollbackModalApp(app);
-                                setSelectedRollbackSha(h.commitSha);
-                              }}
-                              sx={{ height: 22, fontSize: '0.65rem', textTransform: 'none', px: 1 }}
-                            >
-                              Rollback
-                            </Button>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                  {filteredFlux.apps.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
+                        No FluxCD sync audit entries match your search.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredFlux.apps.flatMap((app) =>
+                      (app.syncHistory || []).map((h) => (
+                        <TableRow key={h.id} hover>
+                          <TableCell sx={{ fontWeight: 700, color: 'primary.main', fontFamily: MONO_FONT_FAMILY }}>{app.name}</TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', fontWeight: 700 }}>
+                            {h.commitSha}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.76rem' }}>{h.author}</TableCell>
+                          <TableCell sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <Tooltip title={h.commitMessage}><span>{h.commitMessage}</span></Tooltip>
+                          </TableCell>
+                          <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem' }}>{h.duration}</TableCell>
+                          <TableCell>
+                            <Chip label={h.status} size="small" color={h.status === 'SUCCESS' ? 'success' : 'error'} sx={{ fontSize: '0.7rem', fontWeight: 700 }} />
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.72rem', color: 'text.secondary', fontFamily: MONO_FONT_FAMILY, whiteSpace: 'nowrap' }}>
+                            {new Date(h.syncedAt).toLocaleString()}
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            <Box sx={{ display: 'inline-flex', gap: 0.75, justifyContent: 'flex-end' }}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="primary"
+                                disabled={syncingId === app.id}
+                                onClick={() => handleSyncLegacyApp(app.id)}
+                                sx={{ height: 24, fontSize: '0.7rem', textTransform: 'none', px: 1 }}
+                              >
+                                Sync
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="warning"
+                                onClick={() => {
+                                  setRollbackModalApp(app);
+                                  setSelectedRollbackSha(h.commitSha);
+                                }}
+                                sx={{ height: 24, fontSize: '0.7rem', textTransform: 'none', px: 1 }}
+                              >
+                                Re-reconcile
+                              </Button>
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )
                   )}
                 </TableBody>
               </Table>
@@ -1554,53 +1704,81 @@ export default function GitOpsDashboard({
         </DialogActions>
       </Dialog>
 
-      {/* MODAL: LIVE VS GIT DECLARATIVE DIFF */}
+      {/* MODAL: LIVE KUSTOMIZATION REVISION & STATUS INSPECTOR */}
       <Dialog
-        open={Boolean(diffModalItem)}
-        onClose={() => setDiffModalItem(null)}
-        maxWidth="md"
+        open={Boolean(inspectKustomization)}
+        onClose={() => setInspectKustomization(null)}
+        maxWidth="sm"
         fullWidth
         slotProps={{
-          paper: { sx: { borderRadius: 3, bgcolor: isDark ? '#0f1422' : '#ffffff' } },
+          paper: { sx: { borderRadius: 2.5, bgcolor: isDark ? '#0f1422' : '#ffffff', backgroundImage: 'none' } },
         }}
       >
-        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <CompareArrowsRoundedIcon sx={{ color: 'secondary.main' }} />
-          Declarative Diff: {diffModalItem?.name} ({diffModalItem?.namespace})
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mt: 1 }}>
-            <Box>
-              <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase' }}>
-                LIVE CLUSTER STATE
-              </Typography>
-              <Paper variant="outlined" sx={{ p: 1.5, mt: 0.5, borderRadius: 2, bgcolor: isDark ? '#090d16' : '#f1f5f9', maxHeight: 340, overflowY: 'auto' }}>
-                <pre style={{ margin: 0, fontSize: '0.75rem', fontFamily: 'monospace' }}>{diffModalItem?.liveYaml}</pre>
-              </Paper>
-            </Box>
-            <Box>
-              <Typography variant="caption" sx={{ fontWeight: 800, color: '#10b981', textTransform: 'uppercase' }}>
-                DECLARED GIT TARGET STATE
-              </Typography>
-              <Paper variant="outlined" sx={{ p: 1.5, mt: 0.5, borderRadius: 2, bgcolor: isDark ? '#090d16' : '#f1f5f9', borderColor: 'rgba(16, 185, 129, 0.4)', maxHeight: 340, overflowY: 'auto' }}>
-                <pre style={{ margin: 0, fontSize: '0.75rem', fontFamily: 'monospace', color: '#10b981' }}>{diffModalItem?.gitYaml}</pre>
-              </Paper>
+        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+            <CompareArrowsRoundedIcon sx={{ color: 'secondary.main' }} />
+            <Box component="span" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.95rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {inspectKustomization?.name}
             </Box>
           </Box>
+          {inspectKustomization && (
+            <Chip
+              size="small"
+              label={inspectKustomization.suspended ? 'Suspended' : inspectKustomization.ready ? 'Applied' : 'Failed'}
+              color={inspectKustomization.suspended ? 'warning' : inspectKustomization.ready ? 'success' : 'error'}
+              sx={{ fontSize: '0.7rem', fontWeight: 700 }}
+            />
+          )}
+        </DialogTitle>
+        <DialogContent dividers>
+          {inspectKustomization && (
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+              {[
+                { label: 'Namespace', value: inspectKustomization.namespace },
+                { label: 'Target Namespace', value: inspectKustomization.targetNamespace || 'default' },
+                { label: 'Source Ref', value: `${inspectKustomization.sourceKind}/${inspectKustomization.sourceName}` },
+                { label: 'Path', value: inspectKustomization.path || './' },
+                { label: 'Interval', value: inspectKustomization.interval },
+                { label: 'Prune', value: inspectKustomization.prune ? 'Enabled' : 'Disabled' },
+                { label: 'Last Applied Revision', value: inspectKustomization.lastAppliedRevision || 'pending' },
+                { label: 'Last Attempted Revision', value: inspectKustomization.lastAttemptedRevision || 'pending' },
+                { label: 'Managed Objects', value: String(inspectKustomization.inventoryCount ?? 0) },
+                { label: 'Last Reconciled', value: inspectKustomization.lastReconciledAt ? new Date(inspectKustomization.lastReconciledAt).toLocaleString() : '—' },
+              ].map((row) => (
+                <Paper key={row.label} variant="outlined" sx={{ p: 1.25, borderRadius: 1.5, bgcolor: isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: '0.7rem', fontWeight: 600 }}>
+                    {row.label}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.78rem', fontWeight: 600, wordBreak: 'break-word' }}>
+                    {row.value}
+                  </Typography>
+                </Paper>
+              ))}
+              <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 1.5, gridColumn: '1 / -1', bgcolor: isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc' }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: '0.7rem', fontWeight: 600, mb: 0.4 }}>
+                  Live Controller Message
+                </Typography>
+                <Typography variant="body2" sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.76rem', wordBreak: 'break-word' }}>
+                  {inspectKustomization.statusMessage || 'No controller status message reported.'}
+                </Typography>
+              </Paper>
+            </Box>
+          )}
         </DialogContent>
         <DialogActions sx={{ p: 2, px: 3 }}>
-          <Button onClick={() => setDiffModalItem(null)}>Close</Button>
+          <Button onClick={() => setInspectKustomization(null)}>Close</Button>
           <Button
             variant="contained"
             color="primary"
+            startIcon={<SyncRoundedIcon />}
             onClick={() => {
-              if (diffModalItem) {
-                handleReconcileFlux('Kustomization', `${diffModalItem.namespace}/${diffModalItem.name}`, diffModalItem.name);
+              if (inspectKustomization) {
+                handleReconcileFlux('Kustomization', inspectKustomization.id, inspectKustomization.name);
               }
-              setDiffModalItem(null);
+              setInspectKustomization(null);
             }}
           >
-            Reconcile & Apply Git Target
+            Trigger Reconcile
           </Button>
         </DialogActions>
       </Dialog>

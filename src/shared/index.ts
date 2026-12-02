@@ -21,6 +21,7 @@ export { TerminalWindow, type TerminalWindowProps } from './components/TerminalW
 export { KubectlTerminalDrawer, KubeConsoleDrawer, type KubectlTerminalDrawerProps } from './components/KubectlTerminalDrawer';
 export { ActionDock, type ActionDockProps } from './components/ActionDock';
 export { WorkspaceStatusBar, type WorkspaceStatusBarProps } from './components/WorkspaceStatusBar';
+export { FloatingConsoleButton, type FloatingConsoleButtonProps } from './components/FloatingConsoleButton';
 export { ClusterSidebarNav, type ClusterSidebarNavProps } from './components/ClusterSidebarNav';
 export { SettingsDialog, type SettingsDialogProps } from './components/SettingsDialog';
 export { KeyboardShortcutsSettings } from './components/KeyboardShortcutsSettings';

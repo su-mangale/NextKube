@@ -1186,6 +1186,7 @@ export interface FluxKustomization {
   lastAttemptedRevision?: string;
   suspended: boolean;
   lastReconciledAt: string;
+  inventoryCount?: number;
 }
 
 export interface FluxHelmRelease {
@@ -1220,7 +1221,7 @@ export interface FluxImagePolicy {
   name: string;
   namespace: string;
   imageRepoRef: string;
-  policyType: 'semver' | 'numerical' | 'regex';
+  policyType: 'semver' | 'numerical' | 'alphabetical' | 'regex';
   range: string;
   selectedTag: string;
   lastEvaluatedAt: string;

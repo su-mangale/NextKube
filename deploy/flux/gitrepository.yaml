@@ -1,0 +1,16 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: nextkube
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/component: gitops
+spec:
+  interval: 1m
+  url: https://github.com/su-mangale/NextKube.git
+  ref:
+    branch: production
+  # Required for ImageUpdateAutomation write-back commits (create Secret with GitHub PAT/SSH key):
+  # secretRef:
+  #   name: nextkube-git-auth

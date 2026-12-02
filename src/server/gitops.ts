@@ -146,6 +146,10 @@ export interface FluxImagePolicy {
   name: string;
   namespace: string;
   imageRepoRef: string;
+  policyType: 'semver' | 'numerical' | 'alphabetical' | 'regex';
+  range: string;
+  selectedTag: string;
+  lastEvaluatedAt: string;
   policyRule: string;
   latestImage: string;
   ready: boolean;
@@ -289,19 +293,19 @@ const FLUX_CRD_SPECS: Record<string, CrdSpec> = {
   },
   ImageRepository: {
     group: 'image.toolkit.fluxcd.io',
-    versions: ['v1beta2', 'v1beta1'],
+    versions: ['v1', 'v1beta2', 'v1beta1'],
     plural: 'imagerepositories',
     apiKind: 'ImageRepository',
   },
   ImagePolicy: {
     group: 'image.toolkit.fluxcd.io',
-    versions: ['v1beta2', 'v1beta1'],
+    versions: ['v1', 'v1beta2', 'v1beta1'],
     plural: 'imagepolicies',
     apiKind: 'ImagePolicy',
   },
   ImageUpdateAutomation: {
     group: 'image.toolkit.fluxcd.io',
-    versions: ['v1beta2', 'v1beta1'],
+    versions: ['v1', 'v1beta2', 'v1beta1'],
     plural: 'imageupdateautomations',
     apiKind: 'ImageUpdateAutomation',
   },
@@ -670,7 +674,7 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
           name: chartSourceName,
           namespace: srcRef.namespace || ns,
         },
-        targetNamespace: item.spec?.targetNamespace || item.spec?.releaseName || ns,
+        targetNamespace: item.spec?.targetNamespace || ns,
         interval: item.spec?.interval || '10m',
         currentRevision: Number(latestHist?.version || item.status?.lastReleaseRevision || historyList.length || 0),
         lastAppliedRevision: String(
@@ -717,6 +721,13 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
       const name = item.metadata?.name || 'image-policy';
       const cond = parseCondition(item.status);
       const policySpec = item.spec?.policy || {};
+      const policyType: FluxImagePolicy['policyType'] = policySpec.semver
+        ? 'semver'
+        : policySpec.numerical
+        ? 'numerical'
+        : policySpec.alphabetical
+        ? 'alphabetical'
+        : 'regex';
       const policyRule = policySpec.semver?.range
         ? `semver: ${policySpec.semver.range}`
         : policySpec.alphabetical
@@ -724,13 +735,27 @@ export async function getFluxClusterState(clusterId: string): Promise<FluxCluste
         : policySpec.numerical
         ? `numerical (${policySpec.numerical.order || 'asc'})`
         : 'configured';
+      const range =
+        policySpec.semver?.range ||
+        (item.spec?.filterTags?.pattern
+          ? `${item.spec.filterTags.pattern} (${policyType})`
+          : policyRule);
+      const latestImg = item.status?.latestImage || '';
+      const selectedTag =
+        item.status?.latestRef?.tag ||
+        (latestImg.includes(':') ? latestImg.split(':').slice(1).join(':') : latestImg) ||
+        'pending';
       return {
         id: `${ns}/${name}`,
         name,
         namespace: ns,
         imageRepoRef: item.spec?.imageRepositoryRef?.name || 'unknown',
+        policyType,
+        range,
+        selectedTag,
+        lastEvaluatedAt: cond.lastTransitionTime || item.metadata?.creationTimestamp || nowIso,
         policyRule,
-        latestImage: item.status?.latestImage || 'pending',
+        latestImage: latestImg || 'pending',
         ready: cond.ready,
       };
     });

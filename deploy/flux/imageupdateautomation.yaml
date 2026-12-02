@@ -1,0 +1,30 @@
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageUpdateAutomation
+metadata:
+  name: nextkube
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/component: gitops
+spec:
+  interval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: nextkube
+  git:
+    checkout:
+      ref:
+        branch: production
+    commit:
+      author:
+        email: fluxcdbot@users.noreply.github.com
+        name: fluxcdbot
+      messageTemplate: |
+        chore(gitops): update nextkube image tag
+
+        {{ .Changed.Summary }}
+    push:
+      branch: production
+  update:
+    path: ./deploy
+    strategy: Setters
