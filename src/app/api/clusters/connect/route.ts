@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { saveClusterToVault } from '@/server/cluster-vault';
+import { logServer } from '@/server/logger';
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,9 +24,16 @@ export async function POST(req: NextRequest) {
     });
 
     if (!saveResult.success) {
+      logServer('Cluster', 'warn', 'connect.failed', { name: name.trim(), error: saveResult.error });
       return NextResponse.json({ success: false, error: saveResult.error }, { status: 400 });
     }
 
+    logServer('Cluster', 'info', 'connect.ok', {
+      id: saveResult.cluster?.id,
+      name: saveResult.cluster?.name,
+      provider: saveResult.cluster?.provider,
+      version: saveResult.cluster?.version,
+    });
     return NextResponse.json({
       success: true,
       cluster: saveResult.cluster,

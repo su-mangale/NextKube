@@ -39,6 +39,7 @@ export async function middleware(req: NextRequest) {
 
   // 4. Public auth API routes
   if (PUBLIC_API_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    console.info(`[NextKube][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user?.username || 'anonymous'}`);
     return NextResponse.next();
   }
 

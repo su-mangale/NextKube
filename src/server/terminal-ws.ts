@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import * as k8s from '@kubernetes/client-node';
 import { getDecryptedKubeConfig, getDecryptedKubeConfigRaw } from './cluster-vault';
 import { AUTH_COOKIE_NAME, verifySessionToken } from './jwt';
+import { logServer } from './logger';
 
 let _wssInstance: WebSocketServer | null = null;
 let isAttached = false;
@@ -86,12 +87,49 @@ async function handleUpgrade(
       if (podMatch) {
         const [, clusterId, namespace, podName] = podMatch;
         const container = url.searchParams.get('container') || undefined;
+        logServer('Terminal', 'info', 'pod.exec.start', {
+          user: session.username,
+          clusterId,
+          namespace,
+          podName,
+          container,
+        });
+        clientWs.on('close', () => {
+          logServer('Terminal', 'info', 'pod.exec.close', {
+            user: session.username,
+            clusterId,
+            namespace,
+            podName,
+          });
+        });
         handlePodExecSession(clientWs, clusterId, namespace, podName, container);
       } else if (nodeMatch) {
         const [, clusterId, nodeName] = nodeMatch;
+        logServer('Terminal', 'info', 'node.ssh.start', {
+          user: session.username,
+          clusterId,
+          nodeName,
+        });
+        clientWs.on('close', () => {
+          logServer('Terminal', 'info', 'node.ssh.close', {
+            user: session.username,
+            clusterId,
+            nodeName,
+          });
+        });
         handleNodeSession(clientWs, clusterId, nodeName);
       } else if (shellMatch) {
         const [, clusterId] = shellMatch;
+        logServer('Terminal', 'info', 'kubectl.shell.start', {
+          user: session.username,
+          clusterId,
+        });
+        clientWs.on('close', () => {
+          logServer('Terminal', 'info', 'kubectl.shell.close', {
+            user: session.username,
+            clusterId,
+          });
+        });
         handleClusterShellSession(clientWs, clusterId);
       }
     });
