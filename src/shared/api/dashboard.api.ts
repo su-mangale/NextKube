@@ -2023,16 +2023,31 @@ export const useFluxClusterState = (clusterId: string, options?: { enabled?: boo
 export const reconcileFluxResourceRequest = async (
   clusterId: string,
   kind: string,
-  id: string
+  id: string,
+  withSource = false
 ): Promise<FluxClusterState> => {
   const baseUrl = getBackendUrl();
   const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/gitops/flux/reconcile`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind, id }),
+    body: JSON.stringify({ kind, id, withSource }),
   });
   if (!res.ok) throw new Error(`Failed to reconcile Flux ${kind} (${id})`);
   return res.json();
+};
+
+export const fetchFluxResourceYaml = async (
+  clusterId: string,
+  kind: string,
+  id: string
+): Promise<string> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(
+    `${baseUrl}/api/clusters/${clusterId}/gitops/flux/yaml?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`
+  );
+  if (!res.ok) throw new Error(`Failed to load YAML for ${kind} (${id})`);
+  const data = await res.json();
+  return data.yaml || '';
 };
 
 export const toggleSuspendFluxResourceRequest = async (

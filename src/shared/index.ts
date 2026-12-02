@@ -36,6 +36,9 @@ export { HelmAppStore, type HelmAppStoreProps } from './components/HelmAppStore'
 export { PortForwardDrawer, type PortForwardDrawerProps } from './components/PortForwardDrawer';
 export { default as YamlDiffViewerDialog, type YamlDiffViewerDialogProps } from './components/YamlDiffViewerDialog';
 export { default as GitOpsDashboard, type GitOpsDashboardProps } from './components/GitOpsDashboard';
+export { FluxInspectorDrawer, type FluxInspectorDrawerProps, type FluxInspectTarget, type FluxResourceKind } from './components/FluxInspectorDrawer';
+export { FluxImageAutomationCard, type FluxImageAutomationCardProps } from './components/FluxImageAutomationCard';
+export { FluxDependencyGraph, type FluxDependencyGraphProps } from './components/FluxDependencyGraph';
 export { default as NodeDrainDialog, type NodeDrainDialogProps } from './components/NodeDrainDialog';
 export { default as SecurityPostureDrawer, type SecurityPostureDrawerProps } from './components/SecurityPostureDrawer';
 export { default as NamespaceClonerDialog, type NamespaceClonerDialogProps } from './components/NamespaceClonerDialog';

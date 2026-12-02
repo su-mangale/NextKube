@@ -68,6 +68,7 @@ import {
   rollbackGitOpsApp,
   deleteGitOpsApp,
   getFluxClusterState,
+  getFluxResourceYaml,
   reconcileFluxResource,
   toggleSuspendFluxResource,
   createFluxSource,
@@ -136,6 +137,15 @@ export async function GET(
 
     if (segment0 === 'gitops') {
       if (resource[1]?.toLowerCase() === 'flux') {
+        if (resource[2]?.toLowerCase() === 'yaml') {
+          const kind = url.searchParams.get('kind') || '';
+          const targetId = url.searchParams.get('id') || '';
+          const yaml = await getFluxResourceYaml(clusterId, kind, targetId);
+          if (!yaml) {
+            return NextResponse.json({ error: `Flux resource ${kind}/${targetId} not found` }, { status: 404 });
+          }
+          return NextResponse.json({ yaml });
+        }
         const fluxState = await getFluxClusterState(clusterId);
         return NextResponse.json(fluxState);
       }
@@ -585,15 +595,15 @@ export async function POST(
       if (subAction === 'flux') {
         const fluxAction = resource[2]?.toLowerCase();
         if (fluxAction === 'reconcile') {
-          const { kind, id } = body;
-          const ok = await reconcileFluxResource(clusterId, kind, id);
+          const { kind, id, withSource } = body;
+          const ok = await reconcileFluxResource(clusterId, kind, id, Boolean(withSource));
           await logAudit(req, user, {
             clusterId,
             action: 'GITOPS_SYNC',
             resourceType: kind || 'FluxResource',
             resourceName: id,
             namespace: 'flux-system',
-            details: `Triggered manual reconciliation of FluxCD ${kind} (${id})`,
+            details: `Triggered manual reconciliation of FluxCD ${kind} (${id})${withSource ? ' with source' : ''}`,
             status: ok ? 'SUCCESS' : 'FAILED',
           });
           const updatedState = await getFluxClusterState(clusterId);
