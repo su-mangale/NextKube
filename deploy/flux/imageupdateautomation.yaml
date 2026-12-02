@@ -22,7 +22,9 @@ spec:
       messageTemplate: |
         chore(gitops): update nextkube image tag
 
-        {{ .Changed.Summary }}
+        {{ range .Changed.Changes -}}
+        - {{ .OldValue }} -> {{ .NewValue }}
+        {{ end -}}
     push:
       branch: production
   update:
