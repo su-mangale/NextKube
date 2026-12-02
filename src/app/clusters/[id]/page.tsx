@@ -216,6 +216,7 @@ export default function ClusterDetailPage() {
 
   // System & Workspace Settings Dialog
   const [settingsDialogOpen, setSettingsDialogOpen] = useState<boolean>(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<number | undefined>(undefined);
 
   // Left Navigation Sidebar visibility toggle (can collapse to use Omnibar ⌘K)
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(true);
@@ -335,8 +336,12 @@ spec:
 
   const [describeCopied, setDescribeCopied] = useState<boolean>(false);
 
-  // AI Diagnostic Dialog state
-  const [diagnosticPod, setDiagnosticPod] = useState<{ name: string; namespace: string } | null>(null);
+  // AI Diagnostic Dialog state (strictly read-only across Pod / Deployment / Cluster Events)
+  const [diagnosticTarget, setDiagnosticTarget] = useState<{
+    type: 'pod' | 'deployment' | 'cluster';
+    name: string;
+    namespace: string;
+  } | null>(null);
 
   // Universal Command Palette state
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
@@ -2247,10 +2252,17 @@ spec:
           {/* Tab 1: Pods -> Logs + Terminal + AI Diagnose */}
           {tab === 1 && (
             <>
-              <Tooltip title="AI Root-Cause Diagnosis">
+              <Tooltip title="AI Root-Cause Diagnosis (Read-Only)">
                 <IconButton
                   size="small"
-                  onClick={() => setDiagnosticPod({ name: resource.name, namespace: resource.namespace || selectedNamespace || 'default' })}
+                  aria-label={`Diagnose pod ${resource.name}`}
+                  onClick={() =>
+                    setDiagnosticTarget({
+                      type: 'pod',
+                      name: resource.name,
+                      namespace: resource.namespace || selectedNamespace || 'default',
+                    })
+                  }
                   sx={{
                     color: (resource.status !== 'Running' && resource.status !== 'Completed') || (resource.restarts && resource.restarts > 0)
                       ? 'warning.main'
@@ -2300,9 +2312,31 @@ spec:
             </>
           )}
 
-          {/* Tab 2: Deployments -> Scale + Logs */}
+          {/* Tab 2: Deployments -> AI Diagnose (Read-Only) + Scale + Logs */}
           {tab === 2 && (
             <>
+              <Tooltip title="AI Root-Cause Diagnosis (Read-Only)">
+                <IconButton
+                  size="small"
+                  aria-label={`Diagnose deployment ${resource.name}`}
+                  onClick={() =>
+                    setDiagnosticTarget({
+                      type: 'deployment',
+                      name: resource.name,
+                      namespace: resource.namespace || selectedNamespace || 'default',
+                    })
+                  }
+                  sx={{
+                    color:
+                      (resource.readyReplicas ?? 0) < (resource.replicas ?? 1)
+                        ? 'warning.main'
+                        : 'text.secondary',
+                    '&:hover': { color: 'secondary.main', bgcolor: 'action.hover' },
+                  }}
+                >
+                  <AutoAwesomeIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
               <Tooltip title="Scale Replicas">
                 <IconButton
                   size="small"
@@ -2967,9 +3001,32 @@ spec:
                     <Chip label={`${healthData.counts.warning} Warning`} size="small" color="warning" sx={{ fontWeight: 700, fontSize: '0.65rem', height: 20 }} />
                   )}
                 </Box>
-                <IconButton size="small" onClick={() => setHealthBannerDismissed(true)} sx={{ color: 'text.secondary', p: 0.5 }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
+                    onClick={() =>
+                      setDiagnosticTarget({
+                        type: 'cluster',
+                        name: clusterMeta?.name || effectiveClusterId,
+                        namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
+                      })
+                    }
+                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', height: 26 }}
+                  >
+                    AI Diagnose Events
+                  </Button>
+                  <IconButton
+                    size="small"
+                    aria-label="Dismiss cluster health banner"
+                    onClick={() => setHealthBannerDismissed(true)}
+                    sx={{ color: 'text.secondary', p: 0.5 }}
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Box>
               </Box>
 
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 1 }}>
@@ -3188,6 +3245,25 @@ spec:
                     />
                   </Box>
                 )}
+
+                {activeTab === 20 && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
+                    onClick={() =>
+                      setDiagnosticTarget({
+                        type: 'cluster',
+                        name: clusterMeta?.name || effectiveClusterId,
+                        namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
+                      })
+                    }
+                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', height: 28, borderRadius: 1.5 }}
+                  >
+                    AI Diagnose Events (Read-Only)
+                  </Button>
+                )}
               </Box>
 
               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>
@@ -3372,11 +3448,20 @@ spec:
                         <TableCell sx={{ fontFamily: MONO_FONT_FAMILY, fontSize: '0.75rem', color: 'text.secondary' }}>{pod.namespace}</TableCell>
                         <TableCell sx={{ fontWeight: 500, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', fontSize: '0.78rem' }}>{pod.ready || '1/1'}</TableCell>
                         <TableCell onClick={(e) => { if (!isHealthyStatus && pod.status !== 'Pending') e.stopPropagation(); }}>
-                          <Tooltip title={!isHealthyStatus && pod.status !== 'Pending' ? 'Click for root-cause diagnosis' : ''}>
+                          <Tooltip title={!isHealthyStatus && pod.status !== 'Pending' ? 'Click for read-only root-cause diagnosis' : ''}>
                             <StatusBadge
                               label={pod.status}
                               tone={pod.status === 'Running' ? 'success' : pod.status === 'Pending' ? 'warning' : pod.status === 'Completed' || pod.status === 'Succeeded' ? 'neutral' : 'error'}
-                              onClick={!isHealthyStatus && pod.status !== 'Pending' ? () => setDiagnosticPod({ name: pod.name, namespace: pod.namespace || selectedNamespace || 'default' }) : undefined}
+                              onClick={
+                                !isHealthyStatus && pod.status !== 'Pending'
+                                  ? () =>
+                                      setDiagnosticTarget({
+                                        type: 'pod',
+                                        name: pod.name,
+                                        namespace: pod.namespace || selectedNamespace || 'default',
+                                      })
+                                  : undefined
+                              }
                             />
                           </Tooltip>
                         </TableCell>
@@ -4664,7 +4749,8 @@ spec:
                   onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
                   onOpenExec={(res) => handleOpenExec(res)}
                   onDiagnose={(res) =>
-                    setDiagnosticPod({
+                    setDiagnosticTarget({
+                      type: inspectedResource?.kind === 'Deployment' ? 'deployment' : 'pod',
                       name: res.name,
                       namespace: res.namespace || selectedNamespace || 'default',
                     })
@@ -4892,20 +4978,25 @@ spec:
           </MenuItem>
         )}
 
-        {/* Pod Specific: AI Root-Cause Diagnosis */}
-        {rowMenuTab === 1 && (
+        {/* Pod & Deployment Specific: Read-Only AI Root-Cause Diagnosis */}
+        {(rowMenuTab === 1 || rowMenuTab === 2) && (
           <MenuItem
             dense
             onClick={() => {
               const res = rowMenuResource;
+              const targetType = rowMenuTab === 2 ? 'deployment' : 'pod';
               handleCloseRowMenu();
-              setDiagnosticPod({ name: res.name, namespace: res.namespace || selectedNamespace || 'default' });
+              setDiagnosticTarget({
+                type: targetType,
+                name: res.name,
+                namespace: res.namespace || selectedNamespace || 'default',
+              });
             }}
           >
             <ListItemIcon>
               <AutoAwesomeIcon fontSize="small" sx={{ color: 'secondary.main' }} />
             </ListItemIcon>
-            <ListItemText primary="AI Root-Cause Diagnosis" secondary="Automated triage & fix" />
+            <ListItemText primary="AI Root-Cause Diagnosis" secondary="Read-only telemetry & RCA" />
           </MenuItem>
         )}
 
@@ -5931,7 +6022,11 @@ spec:
       {/* System & Workspace Settings Dialog */}
       <SettingsDialog
         open={settingsDialogOpen}
-        onClose={() => setSettingsDialogOpen(false)}
+        onClose={() => {
+          setSettingsDialogOpen(false);
+          setSettingsInitialTab(undefined);
+        }}
+        initialTab={settingsInitialTab}
         zIndex={topWindow === 'settings' ? 1330 : 1315}
         onFocus={() => setTopWindow('settings')}
       />
@@ -6043,27 +6138,20 @@ spec:
         }}
       />
 
-      {/* AI Root-Cause Diagnostic Dialog */}
-      {diagnosticPod && (
+      {/* Strictly Read-Only AI Root-Cause Diagnostic Dialog */}
+      {diagnosticTarget && (
         <PodDiagnosticDialog
-          open={Boolean(diagnosticPod)}
-          onClose={() => setDiagnosticPod(null)}
+          open={Boolean(diagnosticTarget)}
+          onClose={() => setDiagnosticTarget(null)}
           clusterId={effectiveClusterId}
-          namespace={diagnosticPod.namespace}
-          podName={diagnosticPod.name}
+          resourceType={diagnosticTarget.type}
+          namespace={diagnosticTarget.namespace}
+          podName={diagnosticTarget.name}
           onOpenLogs={(podName, namespace) => handleOpenLogs({ name: podName, namespace }, 'pods')}
-          onOpenExec={(podName, namespace) => handleOpenExec({ name: podName, namespace })}
-          onRestartPod={async (podName, namespace) => {
-            await restartPod(effectiveClusterId, namespace, podName);
-            await refetchPods();
-            setToastSeverity('info');
-            setToastMessage(`Pod ${podName} restarted.`);
-          }}
-          onApplyFix={async (patchYaml) => {
-            await applyResourceYaml(effectiveClusterId, patchYaml);
-            await refetchPods();
-            setToastSeverity('success');
-            setToastMessage('Remediation patch applied successfully!');
+          onConfigureAi={() => {
+            setDiagnosticTarget(null);
+            setSettingsInitialTab(3);
+            setSettingsDialogOpen(true);
           }}
         />
       )}

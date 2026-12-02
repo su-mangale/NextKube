@@ -117,6 +117,8 @@ import {
   ClusterHealthReport,
   ClusterTopology,
   PodDiagnosticReport,
+  AiDiagnosticsSettings,
+  AiProviderType,
   HelmCatalogItem,
   PortForwardSession,
   CreatePortForwardRequest,
@@ -1786,6 +1788,119 @@ export const usePodDiagnosis = (clusterId: string, namespace: string, podName: s
   });
 };
 
+export const fetchResourceDiagnosis = async (
+  clusterId: string,
+  resourceType: 'pod' | 'deployment' | 'cluster',
+  namespace: string,
+  resourceName: string
+): Promise<PodDiagnosticReport> => {
+  const baseUrl = getBackendUrl();
+  let endpoint: string;
+  if (resourceType === 'deployment') {
+    endpoint = `${baseUrl}/api/clusters/${clusterId}/deployments/${encodeURIComponent(resourceName)}/diagnose?namespace=${encodeURIComponent(namespace || 'default')}`;
+  } else if (resourceType === 'cluster') {
+    const qs = namespace && namespace !== 'all' ? `?namespace=${encodeURIComponent(namespace)}` : '';
+    endpoint = `${baseUrl}/api/clusters/${clusterId}/diagnose${qs}`;
+  } else {
+    endpoint = `${baseUrl}/api/clusters/${clusterId}/pods/${encodeURIComponent(resourceName)}/diagnose?namespace=${encodeURIComponent(namespace || 'default')}`;
+  }
+
+  const res = await fetch(endpoint);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.error || `Failed to run read-only diagnosis on ${resourceType} ${resourceName}`);
+  }
+  return res.json();
+};
+
+export const useResourceDiagnosis = (
+  clusterId: string,
+  resourceType: 'pod' | 'deployment' | 'cluster',
+  namespace: string,
+  resourceName: string | null,
+  enabled = true
+) => {
+  return useQuery<PodDiagnosticReport>({
+    queryKey: ['resourceDiagnosis', clusterId, resourceType, namespace, resourceName],
+    queryFn: () => fetchResourceDiagnosis(clusterId, resourceType, namespace, resourceName || ''),
+    enabled: enabled && Boolean(clusterId) && (resourceType === 'cluster' || Boolean(resourceName)),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+};
+
+// ==========================================
+// BYOK AI Diagnostics Settings Hooks
+// ==========================================
+
+export const fetchAiSettings = async (): Promise<AiDiagnosticsSettings> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/settings/ai`);
+  if (!res.ok) throw new Error('Failed to load AI diagnostics settings');
+  return res.json();
+};
+
+export const useAiSettings = (enabled = true) => {
+  return useQuery<AiDiagnosticsSettings>({
+    queryKey: ['aiDiagnosticsSettings'],
+    queryFn: fetchAiSettings,
+    enabled,
+    staleTime: 30000,
+  });
+};
+
+export interface SaveAiSettingsPayload {
+  enabled: boolean;
+  provider: AiProviderType;
+  model: string;
+  baseUrl?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}
+
+export const saveAiSettingsRequest = async (
+  payload: SaveAiSettingsPayload
+): Promise<AiDiagnosticsSettings> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/settings/ai`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to save AI diagnostics configuration.');
+  }
+  return data;
+};
+
+export const testAiSettingsRequest = async (payload: {
+  provider: AiProviderType;
+  model: string;
+  baseUrl?: string;
+  apiKey?: string;
+}): Promise<{ success: boolean; latencyMs: number; model: string; error?: string }> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/settings/ai`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+};
+
+export const deleteAiSettingsRequest = async (): Promise<AiDiagnosticsSettings> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/settings/ai`, {
+    method: 'DELETE',
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to delete AI credentials.');
+  }
+  return data;
+};
+
 // ==========================================
 // Helm App Store & Catalog Hooks
 // ==========================================
@@ -2087,6 +2202,68 @@ export const createFluxSourceRequest = async (
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `Failed to create ${payload.sourceType} (${payload.name})`);
+  }
+  return data;
+};
+
+export interface DeployFluxApplicationPayload {
+  name: string;
+  fluxNamespace?: string;
+  targetNamespace?: string;
+  createNamespaces?: boolean;
+  sourceType?: 'GitRepository' | 'OCIRepository' | 'Bucket';
+  sourceUrl: string;
+  branchOrTag?: string;
+  path: string;
+  interval?: string;
+  prune?: boolean;
+  wait?: boolean;
+  force?: boolean;
+  gitAuth?: {
+    username?: string;
+    token?: string;
+    secretName?: string;
+  };
+  imageAutomation?: {
+    enabled: boolean;
+    imageRepository: string;
+    imageInterval?: string;
+    policyType?: 'semver' | 'alphabetical' | 'numerical';
+    policyPattern?: string;
+    gitBranch?: string;
+    commitAuthorName?: string;
+    commitAuthorEmail?: string;
+  };
+}
+
+export interface DeployFluxApplicationResponse extends FluxClusterState {
+  deployResult?: {
+    success: boolean;
+    appName?: string;
+    fluxNamespace?: string;
+    targetNamespace?: string;
+    createdResources?: Array<{
+      kind: string;
+      name: string;
+      namespace: string;
+      action: 'created' | 'updated' | 'reused';
+    }>;
+  };
+}
+
+export const deployFluxApplicationRequest = async (
+  clusterId: string,
+  payload: DeployFluxApplicationPayload
+): Promise<DeployFluxApplicationResponse> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/gitops/flux/deploy-app`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to bootstrap GitOps application (${payload.name})`);
   }
   return data;
 };
