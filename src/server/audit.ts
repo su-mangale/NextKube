@@ -91,6 +91,9 @@ export async function recordAuditEvent(entry: Omit<AuditLogEntry, 'id' | 'timest
   try {
     const line = JSON.stringify(fullEntry) + '\n';
     fs.appendFileSync(AUDIT_FILE, line, { encoding: 'utf-8' });
+    console.info(
+      `[NextKube][Audit] ${fullEntry.timestamp} user=${fullEntry.user} action=${fullEntry.action} resource=${fullEntry.resourceType}/${fullEntry.namespace}/${fullEntry.resourceName} status=${fullEntry.status}${fullEntry.details ? ` details=${JSON.stringify(fullEntry.details)}` : ''}${fullEntry.errorMessage ? ` error=${JSON.stringify(fullEntry.errorMessage)}` : ''}`
+    );
   } catch (err) {
     console.error('[AuditEngine] Failed to append audit log:', err);
   }
