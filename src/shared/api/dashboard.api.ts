@@ -118,6 +118,7 @@ import {
   ClusterTopology,
   PodDiagnosticReport,
   AiDiagnosticsSettings,
+  AiProviderModelInfo,
   AiProviderType,
   HelmCatalogItem,
   PortForwardSession,
@@ -1882,6 +1883,20 @@ export const testAiSettingsRequest = async (payload: {
 }): Promise<{ success: boolean; latencyMs: number; model: string; error?: string }> => {
   const baseUrl = getBackendUrl();
   const res = await fetch(`${baseUrl}/api/settings/ai`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+};
+
+export const fetchAiProviderModelsRequest = async (payload: {
+  provider: AiProviderType;
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ success: boolean; models: AiProviderModelInfo[]; error?: string }> => {
+  const baseUrl = getBackendUrl();
+  const res = await fetch(`${baseUrl}/api/settings/ai/models`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

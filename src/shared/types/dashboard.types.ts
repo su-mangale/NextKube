@@ -800,6 +800,13 @@ export interface ClusterTopology {
 
 export type AiProviderType = 'openai' | 'anthropic' | 'gemini' | 'openai-compatible';
 
+export interface AiProviderModelInfo {
+  id: string;
+  displayName: string;
+  description?: string;
+  inputTokenLimit?: number;
+}
+
 export interface AiDiagnosticsSettings {
   enabled: boolean;
   provider: AiProviderType;
@@ -819,7 +826,9 @@ export interface PodDiagnosticReport {
   status: string;
   rootCause: string;
   explanation: string;
-  analysisEngine?: 'llm' | 'rules';
+  analysisEngine?: 'llm' | 'unconfigured' | 'error' | 'rules';
+  requiresConfiguration?: boolean;
+  llmError?: string;
   modelName?: string;
   providerName?: string;
   readOnlyNotice?: string;
