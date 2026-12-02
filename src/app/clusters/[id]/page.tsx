@@ -66,8 +66,6 @@ import LockOpenIcon from '@mui/icons-material/LockOpenRounded';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServicesRounded';
 import DynamicFeedIcon from '@mui/icons-material/DynamicFeedRounded';
 import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
-import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
@@ -77,7 +75,6 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import {
   useCluster,
-  useColorMode,
   MONO_FONT_FAMILY,
   EASE_OUT,
   StatusBadge,
@@ -86,7 +83,6 @@ import {
   useDashboardData,
   TerminalWindow,
   KubectlTerminalDrawer,
-  FloatingConsoleButton,
   ResourceInspectorDrawer,
   formatImageShort,
   formatMiddleTruncate,
@@ -209,7 +205,6 @@ export default function ClusterDetailPage() {
   const router = useRouter();
   const muiTheme = useTheme();
   const isDark = muiTheme.palette.mode === 'dark';
-  const { toggleColorMode } = useColorMode();
 
   // Customizable keyboard shortcuts
   const { shortcuts } = useShortcuts();
@@ -2844,25 +2839,82 @@ spec:
             </IconButton>
           </Tooltip>
 
-          <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
-            <IconButton
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              onClick={toggleColorMode}
+          {execSessions.map((sess) => (
+            <Chip
+              key={sess.id}
               size="small"
+              clickable
+              color={sess.minimized ? 'default' : 'info'}
+              variant={sess.minimized ? 'outlined' : 'filled'}
+              icon={<TerminalIcon sx={{ fontSize: '0.9rem !important' }} />}
+              label={sess.resourceName}
+              onClick={() => {
+                handleToggleExecSession(sess.id);
+                setTopWindow(sess.id);
+              }}
+              onDelete={() => handleCloseExecSession(sess.id)}
+              deleteIcon={<CloseIcon sx={{ fontSize: '0.85rem !important' }} />}
               sx={{
-                border: '1px solid',
-                borderColor: 'divider',
+                height: 30,
+                maxWidth: 170,
+                fontFamily: MONO_FONT_FAMILY,
+                fontSize: '0.72rem',
+                fontWeight: 600,
+              }}
+            />
+          ))}
+
+          <Tooltip
+            title={
+              kubectlShellOpen && !kubectlShellMinimized
+                ? 'Minimize KubeConsole (Ctrl+\\)'
+                : kubectlShellOpen && kubectlShellMinimized
+                ? 'Restore KubeConsole (Ctrl+\\)'
+                : 'Launch KubeConsole (Ctrl+\\)'
+            }
+          >
+            <Button
+              variant={kubectlShellOpen && !kubectlShellMinimized ? 'contained' : 'outlined'}
+              color={kubectlShellOpen && !kubectlShellMinimized ? 'primary' : 'inherit'}
+              size="small"
+              aria-label="Toggle KubeConsole"
+              startIcon={<TerminalIcon aria-hidden="true" sx={{ fontSize: '1rem !important' }} />}
+              onClick={handleToggleConsole}
+              sx={{
+                height: 32,
+                px: 1.4,
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                textTransform: 'none',
                 borderRadius: 1.5,
-                p: 0.65,
-                color: 'text.secondary',
-                '&:hover': {
-                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
-                  color: 'text.primary',
-                },
+                ...(kubectlShellOpen && !kubectlShellMinimized
+                  ? {}
+                  : {
+                      borderColor: 'divider',
+                      color: 'text.primary',
+                      '&:hover': {
+                        borderColor: 'primary.main',
+                        color: 'primary.main',
+                        bgcolor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.06)',
+                      },
+                    }),
               }}
             >
-              {isDark ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
-            </IconButton>
+              Console
+              {kubectlShellOpen && (
+                <Box
+                  component="span"
+                  sx={{
+                    ml: 0.75,
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    bgcolor: kubectlShellMinimized ? '#f59e0b' : '#22c55e',
+                    display: 'inline-block',
+                  }}
+                />
+              )}
+            </Button>
           </Tooltip>
 
           <Tooltip title="Refresh resources">
@@ -4809,20 +4861,6 @@ spec:
         clusterId={id}
         zIndex={topWindow === 'console' ? 1330 : 1315}
         onFocus={() => setTopWindow('console')}
-      />
-
-      {/* Bottom-Right Floating KubeConsole Launcher & Active Shell Pills */}
-      <FloatingConsoleButton
-        isConsoleOpen={kubectlShellOpen && !kubectlShellMinimized}
-        isConsoleConnected={kubectlShellOpen}
-        isConsoleMinimized={kubectlShellOpen && kubectlShellMinimized}
-        onToggleConsole={handleToggleConsole}
-        execSessions={execSessions}
-        onToggleSession={(sessionId) => {
-          handleToggleExecSession(sessionId);
-          setTopWindow(sessionId);
-        }}
-        onCloseSession={handleCloseExecSession}
       />
 
       {/* Top-Right Workspace & Account Actions Menu */}

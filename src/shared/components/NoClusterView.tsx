@@ -26,14 +26,11 @@ import HubIcon from '@mui/icons-material/Hub';
 import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import LogoutIcon from '@mui/icons-material/Logout';
 import SettingsIcon from '@mui/icons-material/Settings';
-import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import jsyaml from 'js-yaml';
 import { useQueryClient } from '@tanstack/react-query';
 import { AttachedClusterPayload, ClusterConnectionTestResult } from '../types/fleet.types';
 import { useCluster, type ClusterInfo } from '../context/cluster-context';
-import { useColorMode } from '../theme/theme-registry';
 import { logout } from '../hooks/use-auth';
 import { EASE_OUT, MONO_FONT_FAMILY } from '../theme/theme';
 import { StatusBadge } from './StatusBadge';
@@ -43,7 +40,6 @@ export function NoClusterView() {
   const router = useRouter();
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
-  const { toggleColorMode } = useColorMode();
   const queryClient = useQueryClient();
   const { attachCluster, setActiveClusterId } = useCluster();
 
@@ -224,24 +220,6 @@ export function NoClusterView() {
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
-            <IconButton
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              onClick={toggleColorMode}
-              size="small"
-              sx={{
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 1.5,
-                p: 0.7,
-                color: 'text.secondary',
-                '&:hover': { color: 'text.primary' },
-              }}
-            >
-              {isDark ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
-
           <Button
             variant="outlined"
             size="small"
