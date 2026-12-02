@@ -331,9 +331,9 @@ spec:
 
   const [describeCopied, setDescribeCopied] = useState<boolean>(false);
 
-  // AI Diagnostic Dialog state (strictly read-only across Pod / Deployment / Cluster Events)
+  // AI Diagnostic Chat Window state (strictly read-only across Pod / Deployment / Cluster Events / any object)
   const [diagnosticTarget, setDiagnosticTarget] = useState<{
-    type: 'pod' | 'deployment' | 'cluster';
+    type: string;
     name: string;
     namespace: string;
   } | null>(null);
@@ -4802,7 +4802,7 @@ spec:
                   onOpenExec={(res) => handleOpenExec(res)}
                   onDiagnose={(res) =>
                     setDiagnosticTarget({
-                      type: inspectedResource?.kind === 'Deployment' ? 'deployment' : 'pod',
+                      type: inspectedResource?.kind || 'Pod',
                       name: res.name,
                       namespace: res.namespace || selectedNamespace || 'default',
                     })
@@ -5016,25 +5016,61 @@ spec:
           </MenuItem>
         )}
 
-        {/* Pod & Deployment Specific: Read-Only AI Root-Cause Diagnosis */}
-        {(rowMenuTab === 1 || rowMenuTab === 2) && (
+        {/* Any Kubernetes Resource: Read-Only AI SRE Chat */}
+        {rowMenuTab !== 24 && (
           <MenuItem
             dense
             onClick={() => {
               const res = rowMenuResource;
-              const targetType = rowMenuTab === 2 ? 'deployment' : 'pod';
+              const tabKindMap: Record<number, string> = {
+                1: 'Pod',
+                2: 'Deployment',
+                3: 'DaemonSet',
+                4: 'StatefulSet',
+                5: 'ReplicaSet',
+                6: 'Job',
+                7: 'CronJob',
+                8: 'Service',
+                9: 'Ingress',
+                10: 'NetworkPolicy',
+                11: 'ConfigMap',
+                12: 'Secret',
+                13: 'PVC',
+                14: 'StorageClass',
+                15: 'Node',
+                16: 'ServiceAccount',
+                17: 'Role',
+                18: 'RoleBinding',
+                19: 'CRD',
+                20: 'cluster',
+                21: 'HPA',
+                22: 'PV',
+                23: 'Gateway',
+              };
+              const resolvedKind =
+                rowMenuTab === 20
+                  ? 'cluster'
+                  : res?.kind || tabKindMap[rowMenuTab] || 'Pod';
               handleCloseRowMenu();
               setDiagnosticTarget({
-                type: targetType,
-                name: res.name,
-                namespace: res.namespace || selectedNamespace || 'default',
+                type: resolvedKind,
+                name:
+                  rowMenuTab === 20
+                    ? clusterMeta?.name || effectiveClusterId
+                    : res.name,
+                namespace:
+                  rowMenuTab === 20
+                    ? selectedNamespace === 'all'
+                      ? 'all'
+                      : selectedNamespace
+                    : res.namespace || selectedNamespace || 'default',
               });
             }}
           >
             <ListItemIcon>
               <AutoAwesomeIcon fontSize="small" sx={{ color: 'secondary.main' }} />
             </ListItemIcon>
-            <ListItemText primary="AI Root-Cause Diagnosis" secondary="Read-only telemetry & RCA" />
+            <ListItemText primary="AI SRE Chat Diagnosis" secondary="Read-only evidence & follow-ups" />
           </MenuItem>
         )}
 

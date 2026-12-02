@@ -373,16 +373,16 @@ export function ResourceInspectorDrawer({
           </Box>
         )}
 
-        {isPod && onDiagnose && resource.status !== 'Running' && resource.status !== 'Completed' && resource.status !== 'Succeeded' && (
+        {onDiagnose && (
           <Button
             variant="outlined"
-            color="warning"
+            color="secondary"
             size="small"
             startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
             onClick={() => onDiagnose(resource)}
             fullWidth
           >
-            Diagnose Pod
+            AI Diagnose (Read-Only Chat)
           </Button>
         )}
 
