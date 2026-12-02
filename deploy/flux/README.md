@@ -24,20 +24,14 @@ kubectl -n nextkube-system create secret generic nextkube-git-auth \
 
 Then uncomment `spec.secretRef` in `gitrepository.yaml` (and add a `ghcr-pull-secret` if `ghcr.io/su-mangale/nextkube` is private).
 
-### 2. Add the Flux ImagePolicy Marker to Your Deployment YAML
-Place your NextKube Deployment YAML inside `./deploy/` (or update the path in `flux-kustomization.yaml` & `imageupdateautomation.yaml`) and annotate the container `image:` line with the Flux setter marker:
+### 2. Application Manifests & Flux ImagePolicy Marker
+[deploy/nextkube.yaml](../nextkube.yaml) (`Deployment` + `LoadBalancer Service`) and [deploy/kustomization.yaml](../kustomization.yaml) (`nextkube-rbac.yaml` + `nextkube.yaml`) are pre-configured for this pipeline:
+- `spec.template.spec.serviceAccountName: nextkube` binds pods to `deploy/nextkube-rbac.yaml` for shared `nextkube-vault` Secret persistence.
+- Container `image:` already carries `# {"$imagepolicy": "nextkube-system:nextkube"}` so `ImageUpdateAutomation` updates only the immutable image tag in place.
+- `.github/workflows/build-nextkube.yml` only builds on `src/**`, `public/**`, config, and workflow changes, so Flux's commits back to `./deploy` will **not** trigger recursive CI builds.
+- `deploy/kustomization.yaml` scopes Flux's `Kustomization` (`prune: true`) strictly to `nextkube-rbac.yaml` and `nextkube.yaml`, leaving `nextkube-secrets` and `deploy/flux/` untouched.
 
-```yaml
-spec:
-  template:
-    spec:
-      serviceAccountName: nextkube
-      containers:
-        - name: nextkube
-          image: ghcr.io/su-mangale/nextkube:latest # {"$imagepolicy": "nextkube-system:nextkube"}
-```
-
-> **Note:** If you apply these manifests in `kommander-flux` or `flux-system` instead of `nextkube-system`, update `metadata.namespace` across these files and update the marker comment to match (`# {"$imagepolicy": "<namespace>:nextkube"}`). Also ensure your RBAC `role/clusterrole` allows Flux controllers in that namespace, or place them directly in `kommander-flux` / `flux-system`.
+> **Note:** If you apply `deploy/flux/` into `kommander-flux` or `flux-system` instead of `nextkube-system`, update `metadata.namespace` across `deploy/flux/*.yaml` and update the marker comment in `deploy/nextkube.yaml` to match (`# {"$imagepolicy": "<namespace>:nextkube"}`). Also ensure your RBAC `role/clusterrole` allows Flux controllers in that namespace, or place them directly in `kommander-flux` / `flux-system`.
 
 ### 3. Apply to Cluster
 

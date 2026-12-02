@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextkube
+  namespace: nextkube-system
+  labels:
+    app.kubernetes.io/name: nextkube
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nextkube
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nextkube
+    spec:
+      serviceAccountName: nextkube
+      containers:
+        - name: nextkube
+          image: ghcr.io/su-mangale/nextkube:latest # {"$imagepolicy": "nextkube-system:nextkube"}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: PORT
+              value: "3000"
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            - name: NEXTKUBE_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nextkube-secrets
+                  key: auth-secret
+            - name: NEXTKUBE_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nextkube-secrets
+                  key: encryption-key
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextkube
+  namespace: nextkube-system
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: nextkube
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
