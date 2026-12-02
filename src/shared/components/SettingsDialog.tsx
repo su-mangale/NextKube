@@ -143,11 +143,21 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
           if (res.models && res.models.length > 0) {
             setAiModel((prev) => {
               if (res.models.some((m) => m.id === prev)) return prev;
-              const preferred =
-                res.models.find((m) => m.id.includes('flash')) ||
-                res.models.find((m) => m.id.includes('4o')) ||
-                res.models[0];
-              return preferred?.id || prev;
+              const preferredOrder = [
+                'gemini-2.5-flash',
+                'gemini-2.0-flash',
+                'gemini-2.5-pro',
+                'gpt-4o-mini',
+                'gpt-4o',
+                'claude-3-5-sonnet',
+              ];
+              for (const token of preferredOrder) {
+                const match =
+                  res.models.find((m) => m.id === token) ||
+                  res.models.find((m) => m.id.startsWith(token) && !m.id.includes('exp'));
+                if (match) return match.id;
+              }
+              return res.models[0]?.id || prev;
             });
           }
         } else {

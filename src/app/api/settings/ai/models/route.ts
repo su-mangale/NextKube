@@ -21,16 +21,26 @@ export async function POST(req: NextRequest) {
       ? body.provider
       : 'gemini';
 
+    console.info(`[NextKube][AI-API] POST /api/settings/ai/models user=${user.username} provider=${provider}`);
+
     const result = await listProviderModels({
       provider,
       apiKey: typeof body?.apiKey === 'string' ? body.apiKey : undefined,
       baseUrl: body?.baseUrl ? String(body.baseUrl) : undefined,
     });
 
+    if (!result.success) {
+      console.warn(
+        `[NextKube][AI-API] Model discovery failed user=${user.username} provider=${provider}: ${result.error}`
+      );
+    }
+
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err: any) {
+    const message = err?.message || 'Failed to discover models.';
+    console.error(`[NextKube][AI-API] POST /api/settings/ai/models error user=${user.username}:`, message);
     return NextResponse.json(
-      { success: false, models: [], error: err?.message || 'Failed to discover models.' },
+      { success: false, models: [], error: message },
       { status: 400 }
     );
   }

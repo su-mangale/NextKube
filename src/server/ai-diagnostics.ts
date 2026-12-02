@@ -18,7 +18,44 @@ import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
 const VAULT_DIR = path.join(process.cwd(), '.nextkube');
 const LOCAL_AI_CONFIG_PATH = path.join(VAULT_DIR, 'ai-config.json');
 const KUBE_SECRET_KEY = 'ai-config.json';
-const LLM_TIMEOUT_MS = 25000;
+const LLM_TIMEOUT_MS = 60000;
+const LLM_PING_TIMEOUT_MS = 30000;
+
+function logAi(
+  level: 'info' | 'warn' | 'error',
+  event: string,
+  meta: Record<string, unknown> = {}
+) {
+  const safeMeta = Object.fromEntries(
+    Object.entries(meta).filter(([k, v]) => {
+      const lower = k.toLowerCase();
+      return v !== undefined && !lower.includes('key') && !lower.includes('token') && !lower.includes('secret');
+    })
+  );
+  const line = `[NextKube][AI] ${new Date().toISOString()} ${event} ${JSON.stringify(safeMeta)}`;
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else console.info(line);
+}
+
+function formatFetchError(err: any, timeoutMs: number): string {
+  if (err?.name === 'AbortError') {
+    return `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for LLM response.`;
+  }
+  const causeMsg = err?.cause?.code || err?.cause?.message;
+  if (causeMsg && !String(err?.message || '').includes(String(causeMsg))) {
+    return `${err?.message || 'Fetch error'} (${causeMsg})`;
+  }
+  return err?.message || String(err);
+}
+
+function getSafeHost(urlStr: string): string {
+  try {
+    return new URL(urlStr).host;
+  } catch {
+    return urlStr;
+  }
+}
 
 const READ_ONLY_NOTICE =
   'Strictly Read-Only Mode: NextKube AI inspects live cluster state, events, and logs only. It cannot edit, apply, restart, scale, or exec into cluster resources.';
@@ -201,6 +238,12 @@ export async function saveAiSettings(input: SaveAiSettingsInput): Promise<AiDiag
   };
 
   await writeStoredAiConfig(next);
+  logAi('info', 'settings.saved', {
+    provider,
+    model,
+    hasApiKey: Boolean(apiKeyEncrypted),
+    customBaseUrl: Boolean(next.baseUrl),
+  });
   return getSanitizedAiSettings();
 }
 
@@ -216,6 +259,7 @@ export async function deleteAiSettings(): Promise<AiDiagnosticsSettings> {
     updatedAt: new Date().toISOString(),
   };
   await writeStoredAiConfig(next);
+  logAi('info', 'settings.deleted', { provider });
   return getSanitizedAiSettings();
 }
 
@@ -265,16 +309,20 @@ Return ONLY a valid JSON object matching this schema:
 async function invokeLlmRaw(
   cfg: { provider: AiProviderType; model: string; baseUrl?: string; apiKey: string },
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  opts?: { timeoutMs?: number; isPing?: boolean }
 ): Promise<string> {
+  const timeoutMs = opts?.timeoutMs || LLM_TIMEOUT_MS;
+  const isPing = Boolean(opts?.isPing);
+  const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     if (cfg.provider === 'openai' || cfg.provider === 'openai-compatible') {
       const baseUrl =
         cfg.provider === 'openai'
-          ? 'https://api.openai.com/v1'
+          ? (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')
           : (cfg.baseUrl || '').replace(/\/+$/, '');
       if (!baseUrl) {
         throw new Error('Base URL is required for OpenAI-Compatible endpoints.');
@@ -287,31 +335,64 @@ async function invokeLlmRaw(
         headers.Authorization = `Bearer ${cfg.apiKey}`;
       }
 
+      const isReasoningModel = /^(o[134]|gpt-5)/i.test(cfg.model.trim());
+      logAi('info', 'llm.request.start', {
+        provider: cfg.provider,
+        model: cfg.model,
+        host: getSafeHost(baseUrl),
+        isPing,
+      });
+
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers,
         signal: controller.signal,
         body: JSON.stringify({
           model: cfg.model,
-          temperature: 0.1,
+          ...(!isReasoningModel ? { temperature: isPing ? 0 : 0.1 } : {}),
+          ...(isPing ? { max_completion_tokens: 128 } : {}),
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
           ],
-          ...(cfg.provider === 'openai' ? { response_format: { type: 'json_object' } } : {}),
+          ...(cfg.provider === 'openai' && !isPing ? { response_format: { type: 'json_object' } } : {}),
         }),
       });
       const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
       if (!res.ok) {
-        throw new Error(json?.error?.message || `LLM HTTP ${res.status}`);
+        const msg = json?.error?.message || `LLM HTTP ${res.status}`;
+        logAi('warn', 'llm.request.failed', {
+          provider: cfg.provider,
+          model: cfg.model,
+          status: res.status,
+          latencyMs,
+          error: msg,
+        });
+        throw new Error(msg);
       }
       const content = json?.choices?.[0]?.message?.content;
-      if (!content) throw new Error('Empty completion from OpenAI provider.');
+      if (!content) {
+        throw new Error('Empty completion from OpenAI provider.');
+      }
+      logAi('info', 'llm.request.ok', {
+        provider: cfg.provider,
+        model: cfg.model,
+        status: res.status,
+        latencyMs,
+        isPing,
+      });
       return String(content);
     }
 
     if (cfg.provider === 'anthropic') {
       const endpoint = (cfg.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
+      logAi('info', 'llm.request.start', {
+        provider: cfg.provider,
+        model: cfg.model,
+        host: getSafeHost(endpoint),
+        isPing,
+      });
       const res = await fetch(`${endpoint}/v1/messages`, {
         method: 'POST',
         signal: controller.signal,
@@ -322,26 +403,48 @@ async function invokeLlmRaw(
         },
         body: JSON.stringify({
           model: cfg.model,
-          max_tokens: 1200,
-          temperature: 0.1,
+          max_tokens: isPing ? 64 : 1500,
+          temperature: isPing ? 0 : 0.1,
           system: systemPrompt,
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
       const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
       if (!res.ok) {
-        throw new Error(json?.error?.message || `Anthropic HTTP ${res.status}`);
+        const msg = json?.error?.message || `Anthropic HTTP ${res.status}`;
+        logAi('warn', 'llm.request.failed', {
+          provider: cfg.provider,
+          model: cfg.model,
+          status: res.status,
+          latencyMs,
+          error: msg,
+        });
+        throw new Error(msg);
       }
       const textBlock = Array.isArray(json?.content)
         ? json.content.find((b: any) => b.type === 'text')?.text
         : '';
       if (!textBlock) throw new Error('Empty response from Anthropic API.');
+      logAi('info', 'llm.request.ok', {
+        provider: cfg.provider,
+        model: cfg.model,
+        status: res.status,
+        latencyMs,
+        isPing,
+      });
       return String(textBlock);
     }
 
     // Google Gemini API
     const modelId = cfg.model.replace(/^models\//, '');
     const endpointBase = (cfg.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    logAi('info', 'llm.request.start', {
+      provider: cfg.provider,
+      model: modelId,
+      host: getSafeHost(endpointBase),
+      isPing,
+    });
     const res = await fetch(
       `${endpointBase}/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`,
       {
@@ -349,29 +452,96 @@ async function invokeLlmRaw(
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemPrompt }],
-          },
+          ...(isPing ? {} : { systemInstruction: { parts: [{ text: systemPrompt }] } }),
           contents: [
             {
               role: 'user',
-              parts: [{ text: userPrompt }],
+              parts: [{ text: isPing ? `${systemPrompt}\n\n${userPrompt}` : userPrompt }],
             },
           ],
           generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
+            temperature: isPing ? 0 : 0.1,
+            ...(isPing ? { maxOutputTokens: 256 } : { responseMimeType: 'application/json' }),
           },
         }),
       }
     );
     const json: any = await res.json().catch(() => ({}));
+    const latencyMs = Date.now() - startedAt;
     if (!res.ok) {
-      throw new Error(json?.error?.message || `Gemini HTTP ${res.status}`);
+      const msg = json?.error?.message || `Gemini HTTP ${res.status}`;
+      logAi('warn', 'llm.request.failed', {
+        provider: cfg.provider,
+        model: modelId,
+        status: res.status,
+        latencyMs,
+        error: msg,
+      });
+      throw new Error(msg);
     }
-    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) throw new Error('Empty response from Gemini API.');
+
+    const candidate = json?.candidates?.[0];
+    const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    const nonThoughtText = parts
+      .filter((p) => !p?.thought && typeof p?.text === 'string')
+      .map((p) => p.text)
+      .join('');
+    const anyText = parts
+      .filter((p) => typeof p?.text === 'string')
+      .map((p) => p.text)
+      .join('');
+    const text = nonThoughtText || anyText;
+
+    const finishReason = candidate?.finishReason;
+    if (!text) {
+      if (isPing && (finishReason === 'STOP' || finishReason === 'MAX_TOKENS')) {
+        logAi('info', 'llm.request.ok', {
+          provider: cfg.provider,
+          model: modelId,
+          status: res.status,
+          latencyMs,
+          finishReason,
+          isPing,
+        });
+        return 'OK';
+      }
+      const blockReason = json?.promptFeedback?.blockReason;
+      const reasonMsg = blockReason
+        ? `Gemini blocked prompt (${blockReason})`
+        : finishReason
+        ? `Gemini returned empty text (finishReason: ${finishReason})`
+        : 'Empty response from Gemini API.';
+      logAi('warn', 'llm.request.empty', {
+        provider: cfg.provider,
+        model: modelId,
+        status: res.status,
+        latencyMs,
+        finishReason,
+        blockReason,
+      });
+      throw new Error(reasonMsg);
+    }
+
+    logAi('info', 'llm.request.ok', {
+      provider: cfg.provider,
+      model: modelId,
+      status: res.status,
+      latencyMs,
+      finishReason,
+      isPing,
+    });
     return String(text);
+  } catch (err: any) {
+    const latencyMs = Date.now() - startedAt;
+    const formatted = formatFetchError(err, timeoutMs);
+    logAi('error', 'llm.request.error', {
+      provider: cfg.provider,
+      model: cfg.model,
+      latencyMs,
+      isPing,
+      error: formatted,
+    });
+    throw new Error(formatted);
   } finally {
     clearTimeout(timer);
   }
@@ -407,11 +577,27 @@ async function resolveActiveLlmConfig(): Promise<{
   };
 }
 
+function geminiModelRank(id: string): number {
+  const lower = id.toLowerCase();
+  if (lower === 'gemini-2.5-flash') return 1;
+  if (lower === 'gemini-2.5-pro') return 2;
+  if (lower === 'gemini-2.0-flash') return 3;
+  if (lower.startsWith('gemini-2.5-flash') && !lower.includes('preview') && !lower.includes('exp')) return 4;
+  if (lower.startsWith('gemini-2.5-') && !lower.includes('exp')) return 5;
+  if (lower.startsWith('gemini-2.0-flash') && !lower.includes('exp')) return 6;
+  if (lower.startsWith('gemini-2.0-') && !lower.includes('exp')) return 7;
+  if (lower.startsWith('gemini-1.5-')) return 8;
+  if (lower.startsWith('gemini-') && !lower.includes('exp') && !lower.includes('hydrogen')) return 9;
+  if (lower.startsWith('gemini-')) return 15;
+  return 25;
+}
+
 export async function listProviderModels(input: {
   provider: AiProviderType;
   apiKey?: string;
   baseUrl?: string;
 }): Promise<{ success: boolean; models: AiProviderModelInfo[]; error?: string }> {
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
 
@@ -434,17 +620,17 @@ export async function listProviderModels(input: {
 
     if (input.provider === 'gemini') {
       const endpointBase = (input.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      logAi('info', 'models.list.start', { provider: 'gemini', host: getSafeHost(endpointBase) });
       const res = await fetch(
         `${endpointBase}/v1beta/models?key=${encodeURIComponent(resolvedKey)}&pageSize=100`,
         { signal: controller.signal }
       );
       const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
       if (!res.ok) {
-        return {
-          success: false,
-          models: [],
-          error: json?.error?.message || `Gemini API returned HTTP ${res.status}`,
-        };
+        const msg = json?.error?.message || `Gemini API returned HTTP ${res.status}`;
+        logAi('warn', 'models.list.failed', { provider: 'gemini', status: res.status, latencyMs, error: msg });
+        return { success: false, models: [], error: msg };
       }
       const rawModels: any[] = Array.isArray(json?.models) ? json.models : [];
       const models: AiProviderModelInfo[] = rawModels
@@ -459,7 +645,12 @@ export async function listProviderModels(input: {
             !name.includes('imagen') &&
             !name.includes('veo') &&
             !name.includes('aqa') &&
-            !name.includes('tts')
+            !name.includes('tts') &&
+            !name.includes('robotics') &&
+            !name.includes('computer-use') &&
+            !name.includes('deep-research') &&
+            !name.includes('native-audio') &&
+            !name.includes('nano-banana')
           );
         })
         .map((m) => {
@@ -471,13 +662,18 @@ export async function listProviderModels(input: {
             inputTokenLimit: typeof m.inputTokenLimit === 'number' ? m.inputTokenLimit : undefined,
           };
         })
-        .sort((a, b) => b.id.localeCompare(a.id));
+        .sort((a, b) => {
+          const diff = geminiModelRank(a.id) - geminiModelRank(b.id);
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        });
 
+      logAi('info', 'models.list.ok', { provider: 'gemini', count: models.length, latencyMs });
       return { success: true, models };
     }
 
     if (input.provider === 'anthropic') {
       const endpointBase = (input.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
+      logAi('info', 'models.list.start', { provider: 'anthropic', host: getSafeHost(endpointBase) });
       const res = await fetch(`${endpointBase}/v1/models?limit=100`, {
         signal: controller.signal,
         headers: {
@@ -486,12 +682,11 @@ export async function listProviderModels(input: {
         },
       });
       const json: any = await res.json().catch(() => ({}));
+      const latencyMs = Date.now() - startedAt;
       if (!res.ok) {
-        return {
-          success: false,
-          models: [],
-          error: json?.error?.message || `Anthropic API returned HTTP ${res.status}`,
-        };
+        const msg = json?.error?.message || `Anthropic API returned HTTP ${res.status}`;
+        logAi('warn', 'models.list.failed', { provider: 'anthropic', status: res.status, latencyMs, error: msg });
+        return { success: false, models: [], error: msg };
       }
       const data: any[] = Array.isArray(json?.data) ? json.data : [];
       const models: AiProviderModelInfo[] = data
@@ -501,6 +696,7 @@ export async function listProviderModels(input: {
         }))
         .filter((m) => Boolean(m.id))
         .sort((a, b) => b.id.localeCompare(a.id));
+      logAi('info', 'models.list.ok', { provider: 'anthropic', count: models.length, latencyMs });
       return { success: true, models };
     }
 
@@ -517,6 +713,7 @@ export async function listProviderModels(input: {
       };
     }
 
+    logAi('info', 'models.list.start', { provider: input.provider, host: getSafeHost(endpointBase) });
     const headers: Record<string, string> = {};
     if (resolvedKey) {
       headers.Authorization = `Bearer ${resolvedKey}`;
@@ -527,12 +724,11 @@ export async function listProviderModels(input: {
       headers,
     });
     const json: any = await res.json().catch(() => ({}));
+    const latencyMs = Date.now() - startedAt;
     if (!res.ok) {
-      return {
-        success: false,
-        models: [],
-        error: json?.error?.message || `Provider returned HTTP ${res.status}`,
-      };
+      const msg = json?.error?.message || `Provider returned HTTP ${res.status}`;
+      logAi('warn', 'models.list.failed', { provider: input.provider, status: res.status, latencyMs, error: msg });
+      return { success: false, models: [], error: msg };
     }
     const rawList: any[] = Array.isArray(json?.data) ? json.data : [];
     const models: AiProviderModelInfo[] = rawList
@@ -564,16 +760,13 @@ export async function listProviderModels(input: {
       })
       .sort((a, b) => b.id.localeCompare(a.id));
 
+    logAi('info', 'models.list.ok', { provider: input.provider, count: models.length, latencyMs });
     return { success: true, models };
   } catch (err: any) {
-    return {
-      success: false,
-      models: [],
-      error:
-        err?.name === 'AbortError'
-          ? 'Timed out after 15s listing models from provider.'
-          : err?.message || 'Failed to query provider models.',
-    };
+    const latencyMs = Date.now() - startedAt;
+    const msg = formatFetchError(err, 15000);
+    logAi('error', 'models.list.error', { provider: input.provider, latencyMs, error: msg });
+    return { success: false, models: [], error: msg };
   } finally {
     clearTimeout(timer);
   }
@@ -612,21 +805,32 @@ export async function testAiConnection(input: {
         baseUrl: input.baseUrl?.trim(),
         apiKey: resolvedKey,
       },
-      'Respond with strictly valid JSON: {"ok": true, "mode": "read-only"}.',
-      'Health check ping.'
+      'Health check. Reply briefly.',
+      'Reply with OK.',
+      { timeoutMs: LLM_PING_TIMEOUT_MS, isPing: true }
     );
 
+    const latencyMs = Date.now() - startedAt;
+    logAi('info', 'connection.test.ok', { provider: input.provider, model, latencyMs });
     return {
       success: true,
-      latencyMs: Date.now() - startedAt,
+      latencyMs,
       model,
     };
   } catch (err: any) {
+    const latencyMs = Date.now() - startedAt;
+    const msg = formatFetchError(err, LLM_PING_TIMEOUT_MS);
+    logAi('warn', 'connection.test.failed', {
+      provider: input.provider,
+      model: input.model,
+      latencyMs,
+      error: msg,
+    });
     return {
       success: false,
-      latencyMs: Date.now() - startedAt,
+      latencyMs,
       model: input.model,
-      error: err?.name === 'AbortError' ? 'Timed out after 25s connecting to LLM endpoint.' : err?.message || String(err),
+      error: msg,
     };
   }
 }
@@ -833,8 +1037,17 @@ export async function diagnosePodWithAi(
     2
   );
 
+  logAi('info', 'diagnose.pod.start', { clusterId, namespace, podName });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  return mergeLlmIntoReport(enrichedBaseline, llmRes);
+  const report = mergeLlmIntoReport(enrichedBaseline, llmRes);
+  logAi('info', 'diagnose.pod.done', {
+    clusterId,
+    namespace,
+    podName,
+    engine: report.analysisEngine,
+    severity: report.severity,
+  });
+  return report;
 }
 
 export async function diagnoseDeploymentWithAi(
@@ -1020,8 +1233,17 @@ export async function diagnoseDeploymentWithAi(
     2
   );
 
+  logAi('info', 'diagnose.deployment.start', { clusterId, namespace, deploymentName });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  return mergeLlmIntoReport(baseline, llmRes);
+  const report = mergeLlmIntoReport(baseline, llmRes);
+  logAi('info', 'diagnose.deployment.done', {
+    clusterId,
+    namespace,
+    deploymentName,
+    engine: report.analysisEngine,
+    severity: report.severity,
+  });
+  return report;
 }
 
 export async function diagnoseClusterEventsWithAi(
@@ -1156,6 +1378,14 @@ export async function diagnoseClusterEventsWithAi(
     2
   );
 
+  logAi('info', 'diagnose.cluster.start', { clusterId, namespace: targetNs || 'all' });
   const llmRes = await callReadOnlyLlm(telemetryContext);
-  return mergeLlmIntoReport(baseline, llmRes);
+  const report = mergeLlmIntoReport(baseline, llmRes);
+  logAi('info', 'diagnose.cluster.done', {
+    clusterId,
+    namespace: targetNs || 'all',
+    engine: report.analysisEngine,
+    severity: report.severity,
+  });
+  return report;
 }

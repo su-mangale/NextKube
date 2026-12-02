@@ -58,7 +58,16 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // 6. Authenticated: Attach user identity headers for downstream handlers
+  // 6. Authenticated: Log interactive UI API mutations/diagnostics & attach user identity headers
+  if (
+    pathname.startsWith('/api/') &&
+    (req.method !== 'GET' || pathname.startsWith('/api/settings/') || pathname.includes('/diagnose'))
+  ) {
+    console.info(
+      `[NextKube][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user.username} role=${user.role}`
+    );
+  }
+
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set('x-user-name', user.username);
   requestHeaders.set('x-user-role', user.role);
