@@ -3478,29 +3478,33 @@ spec:
 
           {selectedResources.length > 0 && (
             <Paper
-              elevation={1}
+              elevation={0}
               sx={{
-                p: 1.5,
+                px: 2,
+                py: 1.15,
                 mb: 2,
-                bgcolor: 'error.light',
-                color: 'error.contrastText',
+                bgcolor: isDark ? 'rgba(239, 68, 68, 0.1)' : 'rgba(239, 68, 68, 0.06)',
+                border: '1px solid',
+                borderColor: isDark ? 'rgba(239, 68, 68, 0.28)' : 'rgba(220, 38, 38, 0.24)',
+                color: isDark ? '#fecaca' : '#991b1b',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 borderRadius: 2,
                 flexShrink: 0,
+                backdropFilter: 'blur(8px)',
               }}
             >
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                {selectedResources.length} resources selected for bulk actions
+              <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: MONO_FONT_FAMILY, fontVariantNumeric: 'tabular-nums' }}>
+                {selectedResources.length} selected
               </Typography>
-              <Box sx={{ display: 'flex', gap: 1.5 }}>
+              <Box sx={{ display: 'flex', gap: 1 }}>
                 <Button
                   size="small"
                   variant="contained"
                   color="error"
                   onClick={handleOpenBulkDelete}
-                  sx={{ fontWeight: 700, bgcolor: 'error.main' }}
+                  sx={{ height: 28, px: 1.5, fontSize: '0.75rem', fontWeight: 600 }}
                 >
                   Delete
                 </Button>
@@ -3509,9 +3513,9 @@ spec:
                   variant="outlined"
                   color="inherit"
                   onClick={() => setSelectedResources([])}
-                  sx={{ fontWeight: 700, borderColor: 'currentColor' }}
+                  sx={{ height: 28, px: 1.25, fontSize: '0.75rem', fontWeight: 500, borderColor: 'currentColor' }}
                 >
-                  Cancel Selection
+                  Cancel
                 </Button>
               </Box>
             </Paper>
@@ -3530,10 +3534,16 @@ spec:
                 flexGrow: 1,
                 display: 'flex',
                 overflow: 'hidden',
-                borderRadius: 2.25,
-                border: '1px solid',
+                borderRadius: activeTab === 0 ? 0 : 2.25,
+                border: activeTab === 0 ? 'none' : '1px solid',
                 borderColor: 'divider',
                 bgcolor: activeTab === 0 ? 'transparent' : 'background.paper',
+                boxShadow:
+                  activeTab === 0
+                    ? 'none'
+                    : isDark
+                      ? '0 4px 24px rgba(0, 0, 0, 0.28)'
+                      : '0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.03)',
               }}
             >
               <Box
@@ -3543,6 +3553,15 @@ spec:
                   minWidth: 0,
                   overflowY: 'auto',
                   animation: 'nextkubeFadeSlideUp 180ms var(--ease-out)',
+                  '@media (hover: hover) and (pointer: fine)': {
+                    '& tbody tr td:last-child .MuiIconButton-root, & tbody tr td:last-child .MuiButton-root': {
+                      opacity: 0.42,
+                      transition: 'opacity 140ms var(--ease-out), transform 120ms var(--ease-out)',
+                    },
+                    '& tbody tr:hover td:last-child .MuiIconButton-root, & tbody tr:hover td:last-child .MuiButton-root': {
+                      opacity: 1,
+                    },
+                  },
                   ...(tableDensity === 'compact'
                     ? {
                         '& .MuiTableCell-root': {
