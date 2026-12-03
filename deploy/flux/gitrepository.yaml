@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/component: gitops
 spec:
   interval: 1m
-  url: https://github.com/su-mangale/NextKube.git
+  url: https://github.com/su-mangale/PortLight.git
   ref:
     branch: production
   # Required for ImageUpdateAutomation write-back commits (Secret portlight-git-auth with username/password PAT):
