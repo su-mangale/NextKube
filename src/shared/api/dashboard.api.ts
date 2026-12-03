@@ -1224,7 +1224,7 @@ export const applyResourceYaml = async (
   clusterId: string,
   yaml: string,
   namespace?: string
-): Promise<void> => {
+): Promise<{ success?: boolean; message?: string; applied?: string[] }> => {
   const baseUrl = getBackendUrl();
   const res = await fetch(`${baseUrl}/api/clusters/${clusterId}/resources/apply`, {
     method: 'POST',
@@ -1233,8 +1233,14 @@ export const applyResourceYaml = async (
   });
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.message || 'Failed to apply resource manifest to cluster.');
+    const detail = errData.error || errData.message;
+    throw new Error(
+      detail && String(detail).trim().toLowerCase() !== 'error'
+        ? String(detail)
+        : `Failed to apply resource manifest (HTTP ${res.status}).`
+    );
   }
+  return res.json().catch(() => ({}));
 };
 
 // ==========================================

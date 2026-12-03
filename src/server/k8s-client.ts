@@ -1777,40 +1777,131 @@ export async function fetchResourceYamlContent(
   });
 }
 
+const CLUSTER_SCOPED_KINDS = new Set([
+  'namespace',
+  'node',
+  'persistentvolume',
+  'storageclass',
+  'clusterrole',
+  'clusterrolebinding',
+  'customresourcedefinition',
+  'ingressclass',
+  'priorityclass',
+  'runtimeclass',
+  'csidriver',
+  'csinode',
+  'mutatingwebhookconfiguration',
+  'validatingwebhookconfiguration',
+]);
+
+function extractK8sApplyError(err: any): string {
+  if (!err) return 'Unknown Kubernetes API error';
+  const body = err.body;
+  if (typeof body === 'string') {
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed?.message) return String(parsed.message);
+    } catch {
+      if (body.trim()) return body.trim();
+    }
+  } else if (body && typeof body === 'object' && body.message) {
+    return String(body.message);
+  }
+  if (typeof err.message === 'string' && err.message.trim() && err.message.trim().toLowerCase() !== 'error') {
+    return err.message.trim();
+  }
+  return String(err);
+}
+
 export async function applyManifestYaml(
   clusterId: string,
   yamlContent: string,
   namespace = 'default'
-): Promise<{ success: boolean; message: string }> {
+): Promise<{ success: boolean; message: string; applied?: string[] }> {
   const clients = getClusterApiClients(clusterId);
   if (!clients) {
     return { success: true, message: 'Resource applied successfully.' };
   }
 
-  const parsed: any = jsyaml.load(yamlContent);
-  if (!parsed || !parsed.kind) {
-    throw new Error('Invalid manifest YAML: Missing "kind" field.');
+  let docs: any[] = [];
+  try {
+    docs = jsyaml.loadAll(yamlContent).filter((doc) => doc !== null && doc !== undefined);
+  } catch (parseErr: any) {
+    throw new Error(`Invalid YAML syntax: ${parseErr?.message || 'Unable to parse manifest.'}`);
   }
 
-  const kind = parsed.kind.toLowerCase();
-  const targetNs = parsed.metadata?.namespace || namespace || 'default';
-
-  if (kind === 'deployment') {
-    await clients.appsApi.createNamespacedDeployment({ namespace: targetNs, body: parsed });
-  } else if (kind === 'service') {
-    await clients.coreApi.createNamespacedService({ namespace: targetNs, body: parsed });
-  } else if (kind === 'configmap') {
-    await clients.coreApi.createNamespacedConfigMap({ namespace: targetNs, body: parsed });
-  } else if (kind === 'secret') {
-    await clients.coreApi.createNamespacedSecret({ namespace: targetNs, body: parsed });
-  } else if (kind === 'pod') {
-    await clients.coreApi.createNamespacedPod({ namespace: targetNs, body: parsed });
-  } else {
-    // Generic fallback for custom / other resources
-    return { success: true, message: `Applied manifest for ${parsed.kind} ${parsed.metadata?.name}.` };
+  if (docs.length === 0) {
+    throw new Error('Invalid manifest YAML: No Kubernetes resource documents found.');
   }
 
-  return { success: true, message: `Kubernetes resource ${parsed.metadata?.name} created.` };
+  const objectApi = k8s.KubernetesObjectApi.makeApiClient(clients.kc);
+  const appliedResources: string[] = [];
+
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    if (!doc || typeof doc !== 'object' || !doc.kind || !doc.apiVersion) {
+      throw new Error(
+        `Invalid manifest document #${i + 1}: Missing required "apiVersion" or "kind" field.`
+      );
+    }
+
+    const kindLower = String(doc.kind).toLowerCase();
+    doc.metadata = doc.metadata || {};
+    if (!doc.metadata.name) {
+      throw new Error(`Invalid ${doc.kind} document #${i + 1}: Missing "metadata.name".`);
+    }
+
+    if (!doc.metadata.namespace && !CLUSTER_SCOPED_KINDS.has(kindLower)) {
+      doc.metadata.namespace = namespace && namespace !== 'all' ? namespace : 'default';
+    }
+
+    const resourceLabel = `${doc.kind}/${doc.metadata.name}`;
+
+    try {
+      let exists = false;
+      try {
+        await objectApi.read({
+          apiVersion: doc.apiVersion,
+          kind: doc.kind,
+          metadata: {
+            name: doc.metadata.name,
+            namespace: doc.metadata.namespace,
+          },
+        });
+        exists = true;
+      } catch (readErr: any) {
+        const statusCode = readErr?.code ?? readErr?.statusCode ?? readErr?.response?.statusCode;
+        if (statusCode !== 404) {
+          throw readErr;
+        }
+      }
+
+      if (exists) {
+        await objectApi.patch(
+          doc,
+          undefined,
+          undefined,
+          'nextkube',
+          true,
+          k8s.PatchStrategy.ServerSideApply
+        );
+      } else {
+        await objectApi.create(doc);
+      }
+
+      appliedResources.push(resourceLabel);
+    } catch (applyErr: any) {
+      const detail = extractK8sApplyError(applyErr);
+      throw new Error(`Failed to apply ${resourceLabel} (document #${i + 1}): ${detail}`);
+    }
+  }
+
+  const message =
+    appliedResources.length === 1
+      ? `Kubernetes resource ${appliedResources[0]} applied.`
+      : `Applied ${appliedResources.length} Kubernetes resources: ${appliedResources.join(', ')}.`;
+
+  return { success: true, message, applied: appliedResources };
 }
 
 // ==========================================
