@@ -61,6 +61,9 @@ import ViewStreamRoundedIcon from '@mui/icons-material/ViewStreamRounded';
 import AutorenewRoundedIcon from '@mui/icons-material/AutorenewRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import RocketLaunchRoundedIcon from '@mui/icons-material/RocketLaunchRounded';
+import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
+import AppsRoundedIcon from '@mui/icons-material/AppsRounded';
+import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useGitOpsApps,
@@ -76,6 +79,8 @@ import { MONO_FONT_FAMILY } from '../theme/theme';
 import { FluxInspectorDrawer, FluxInspectTarget, FluxResourceKind } from './FluxInspectorDrawer';
 import { FluxImageAutomationCard } from './FluxImageAutomationCard';
 import { DeployGitOpsAppDialog } from './DeployGitOpsAppDialog';
+import { GitOpsBentoCommandCenter } from './GitOpsBentoCommandCenter';
+import { GitOpsUnifiedAppsGrid, GitOpsPipelineFlowView } from './GitOpsStudioViews';
 
 export interface GitOpsDashboardProps {
   clusterId: string;
@@ -99,7 +104,7 @@ export type GitOpsActiveTab =
   | 'imageautomation'
   | 'history';
 
-type OverviewSubView = 'stream' | 'imageloops';
+type OverviewSubView = 'bento' | 'apps' | 'pipeline' | 'stream' | 'imageloops';
 type TriageStatusFilter = 'all' | 'failing' | 'reconciling' | 'suspended';
 
 function isKommanderNs(ns: string): boolean {
@@ -148,7 +153,7 @@ export default function GitOpsDashboard({
   const initial = resolveTabFromProps(initialTab);
   const [activeTab, setActiveTab] = useState<GitOpsActiveTab>(initial.topTab);
   const [sourceFilter, setSourceFilter] = useState<string>(initial.sourceFilter);
-  const [overviewSubView, setOverviewSubView] = useState<OverviewSubView>('stream');
+  const [overviewSubView, setOverviewSubView] = useState<OverviewSubView>('bento');
   const [fluxNamespace, setFluxNamespace] = useState<string>('all');
   const [hideKommander, setHideKommander] = useState<boolean>(false);
   const [statusTriage, setStatusTriage] = useState<TriageStatusFilter>('all');
@@ -899,11 +904,23 @@ export default function GitOpsDashboard({
                     if (val) setOverviewSubView(val as OverviewSubView);
                   }}
                 >
-                  <ToggleButton value="stream" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.5 }}>
+                  <ToggleButton value="bento" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.4 }}>
+                    <DashboardRoundedIcon sx={{ fontSize: 16 }} />
+                    Command Center
+                  </ToggleButton>
+                  <ToggleButton value="apps" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.4 }}>
+                    <AppsRoundedIcon sx={{ fontSize: 16 }} />
+                    Unified Apps ({deliveryRows.length})
+                  </ToggleButton>
+                  <ToggleButton value="pipeline" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.4 }}>
+                    <AccountTreeRoundedIcon sx={{ fontSize: 16 }} />
+                    Pipeline Flow
+                  </ToggleButton>
+                  <ToggleButton value="stream" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.4 }}>
                     <ViewStreamRoundedIcon sx={{ fontSize: 16 }} />
                     Delivery Stream
                   </ToggleButton>
-                  <ToggleButton value="imageloops" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.5 }}>
+                  <ToggleButton value="imageloops" sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.74rem', gap: 0.6, px: 1.4 }}>
                     <AutorenewRoundedIcon sx={{ fontSize: 16 }} />
                     Image Loops ({fluxState?.imageUpdateAutomations.length || 0})
                   </ToggleButton>
@@ -914,7 +931,35 @@ export default function GitOpsDashboard({
                 </Typography>
               </Box>
 
-              {overviewSubView === 'imageloops' ? (
+              {overviewSubView === 'bento' ? (
+                <GitOpsBentoCommandCenter
+                  summaryMetrics={summaryMetrics}
+                  attentionItems={attentionItems}
+                  deliveryRows={deliveryRows}
+                  fluxState={fluxState}
+                  syncingId={syncingId}
+                  onInspect={(target) => setInspectedTarget(target)}
+                  onReconcile={handleReconcileFlux}
+                  onSwitchView={(v) => setOverviewSubView(v)}
+                />
+              ) : overviewSubView === 'apps' ? (
+                <GitOpsUnifiedAppsGrid
+                  deliveryRows={deliveryRows}
+                  fluxState={fluxState}
+                  syncingId={syncingId}
+                  onInspect={(target) => setInspectedTarget(target)}
+                  onReconcile={handleReconcileFlux}
+                  onToggleSuspend={(kind, id, name) => handleToggleSuspend(kind, id, name)}
+                />
+              ) : overviewSubView === 'pipeline' ? (
+                <GitOpsPipelineFlowView
+                  deliveryRows={deliveryRows}
+                  fluxState={fluxState}
+                  syncingId={syncingId}
+                  onInspect={(target) => setInspectedTarget(target)}
+                  onReconcile={handleReconcileFlux}
+                />
+              ) : overviewSubView === 'imageloops' ? (
                 fluxState && (fluxState.imageUpdateAutomations || []).length > 0 ? (
                   <FluxImageAutomationCard
                     fluxState={fluxState}
