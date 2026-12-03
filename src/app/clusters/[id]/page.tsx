@@ -300,6 +300,7 @@ export default function ClusterDetailPage() {
 
   // Apply / Create Resource Manifest Modal
   const [createDialogOpen, setCreateDialogOpen] = useState<boolean>(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [createYamlVal, setCreateYamlVal] = useState<string>(`apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -874,15 +875,23 @@ spec:
 
   const handleApplyCreateResource = async () => {
     setCreateLoading(true);
+    setCreateError(null);
     try {
-      await applyResourceYaml(id, createYamlVal, selectedNamespace);
+      const result = await applyResourceYaml(id, createYamlVal, selectedNamespace);
       setToastSeverity('success');
-      setToastMessage('Kubernetes resource applied successfully.');
+      setToastMessage(result?.message || 'Kubernetes resource applied successfully.');
       setCreateDialogOpen(false);
       handleRefreshAll();
     } catch (e: any) {
+      const detail =
+        typeof e?.message === 'string' &&
+        e.message.trim() &&
+        e.message.trim().toLowerCase() !== 'error'
+          ? e.message.trim()
+          : 'Failed to apply manifest. Check YAML syntax and cluster permissions.';
+      setCreateError(detail);
       setToastSeverity('error');
-      setToastMessage(e.message || 'Failed to apply manifest.');
+      setToastMessage(detail);
     } finally {
       setCreateLoading(false);
     }
@@ -5734,13 +5743,17 @@ spec:
         <DialogContent sx={{ p: 0, bgcolor: isDark ? '#0a0e17' : '#ffffff', display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 450 }}>
           <Box sx={{ p: 2, bgcolor: isDark ? '#0f1422' : '#f8fafc', borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #e2e8f0' }}>
             <Typography variant="body2" sx={{ color: isDark ? '#8b949e' : '#64748b' }}>
-              Paste or edit a Kubernetes YAML/JSON manifest to apply directly to cluster namespace <b style={{ color: isDark ? '#e6edf3' : '#0f172a' }}>{selectedNamespace === 'all' ? 'default' : selectedNamespace}</b>.
+              Paste or edit single or multi-document (<code>---</code>) Kubernetes YAML/JSON manifests to apply to namespace <b style={{ color: isDark ? '#e6edf3' : '#0f172a' }}>{selectedNamespace === 'all' ? 'default' : selectedNamespace}</b>.
             </Typography>
           </Box>
           <Box sx={{ flexGrow: 1, height: 420, minHeight: 420, display: 'flex', flexDirection: 'column' }}>
             <YamlIdeEditor
               value={createYamlVal}
-              onChange={(val) => setCreateYamlVal(val)}
+              onChange={(val) => {
+                setCreateYamlVal(val);
+                if (createError) setCreateError(null);
+              }}
+              error={createError}
               height="100%"
               embedded
               hideHeader
@@ -6441,11 +6454,15 @@ spec:
       {/* Toast Feedback */}
       <Snackbar
         open={Boolean(toastMessage)}
-        autoHideDuration={4000}
+        autoHideDuration={toastSeverity === 'error' ? 7500 : 4000}
         onClose={() => setToastMessage(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert severity={toastSeverity} onClose={() => setToastMessage(null)} sx={{ width: '100%', fontWeight: 600, borderRadius: 2 }}>
+        <Alert
+          severity={toastSeverity}
+          onClose={() => setToastMessage(null)}
+          sx={{ width: '100%', maxWidth: 560, fontWeight: 600, borderRadius: 2, wordBreak: 'break-word' }}
+        >
           {toastMessage}
         </Alert>
       </Snackbar>

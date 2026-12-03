@@ -920,7 +920,12 @@ export async function POST(
 
     return NextResponse.json({ error: `Unhandled operation for: ${resource.join('/')}` }, { status: 404 });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    const detail =
+      (typeof err?.body === 'object' && err?.body?.message) ||
+      (typeof err?.message === 'string' && err.message.trim() && err.message.trim().toLowerCase() !== 'error'
+        ? err.message
+        : String(err || 'Internal server error'));
+    return NextResponse.json({ error: detail, message: detail }, { status: 500 });
   }
 }
 
