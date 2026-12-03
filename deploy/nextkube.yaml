@@ -18,7 +18,7 @@ spec:
       serviceAccountName: nextkube
       containers:
         - name: nextkube
-          image: ghcr.io/su-mangale/nextkube:20261203T021639Z-sha-2e39c88 # {"$imagepolicy": "nextkube-system:nextkube"}
+          image: ghcr.io/su-mangale/nextkube:20261203T022638Z-sha-b02ca05 # {"$imagepolicy": "nextkube-system:nextkube"}
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
