@@ -26,12 +26,6 @@ import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import LanRoundedIcon from '@mui/icons-material/LanRounded';
 import LanguageRoundedIcon from '@mui/icons-material/LanguageRounded';
 import SdCardRoundedIcon from '@mui/icons-material/SdCardRounded';
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
-import CompareArrowsRoundedIcon from '@mui/icons-material/CompareArrowsRounded';
-import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
-import AltRouteRoundedIcon from '@mui/icons-material/AltRouteRounded';
-import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import {
   K8sPod,
   K8sDeployment,
@@ -66,8 +60,6 @@ export interface ClusterOverviewObservabilityProps {
   onOpenConsole?: () => void;
   onOpenLogs?: (resource: any, kind: string) => void;
   onRefresh?: () => void;
-  onApplyYaml?: () => void;
-  onAskAiCluster?: () => void;
 }
 
 interface RadialGaugeProps {
@@ -151,8 +143,6 @@ export function ClusterOverviewObservability({
   onOpenConsole: _onOpenConsole,
   onOpenLogs,
   onRefresh: _onRefresh,
-  onApplyYaml,
-  onAskAiCluster,
 }: ClusterOverviewObservabilityProps) {
   const muiTheme = useTheme();
   const isDark = muiTheme.palette.mode === 'dark';
@@ -351,98 +341,6 @@ export function ClusterOverviewObservability({
 
   return (
     <Box sx={{ p: { xs: 0.5, sm: 0.5 }, display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-      {/* 0. SRE Quick Actions Bar */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 1,
-          px: 1.75,
-          py: 1,
-          borderRadius: 2.25,
-          border: '1px solid',
-          borderColor: 'divider',
-          bgcolor: isDark ? 'rgba(255, 255, 255, 0.018)' : 'rgba(255, 255, 255, 0.78)',
-          backdropFilter: 'blur(8px)',
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ fontWeight: 600, letterSpacing: '0.02em', mr: 0.5 }}
-          >
-            Quick Actions
-          </Typography>
-          {onApplyYaml && (
-            <Button
-              size="small"
-              variant="contained"
-              color="primary"
-              startIcon={<AddRoundedIcon aria-hidden="true" sx={{ fontSize: 16 }} />}
-              onClick={onApplyYaml}
-              sx={{ height: 28, px: 1.35, fontSize: '0.75rem', borderRadius: 1.5 }}
-            >
-              Apply YAML
-            </Button>
-          )}
-          {onAskAiCluster && (
-            <Button
-              size="small"
-              variant="outlined"
-              color="secondary"
-              startIcon={<AutoAwesomeRoundedIcon aria-hidden="true" sx={{ fontSize: 15 }} />}
-              onClick={onAskAiCluster}
-              sx={{ height: 28, px: 1.35, fontSize: '0.75rem', borderRadius: 1.5 }}
-            >
-              Ask NextKube AI
-            </Button>
-          )}
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<CompareArrowsRoundedIcon aria-hidden="true" sx={{ fontSize: 15 }} />}
-            onClick={() => onNavigateTab(30)}
-            sx={{ height: 28, px: 1.25, fontSize: '0.75rem', borderRadius: 1.5, borderColor: 'divider' }}
-          >
-            GitOps Studio
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<StorefrontRoundedIcon aria-hidden="true" sx={{ fontSize: 15 }} />}
-            onClick={() => onNavigateTab(25)}
-            sx={{ height: 28, px: 1.25, fontSize: '0.75rem', borderRadius: 1.5, borderColor: 'divider' }}
-          >
-            Helm Catalog
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<AltRouteRoundedIcon aria-hidden="true" sx={{ fontSize: 15 }} />}
-            onClick={() => onNavigateTab(28)}
-            sx={{ height: 28, px: 1.25, fontSize: '0.75rem', borderRadius: 1.5, borderColor: 'divider' }}
-          >
-            Port-Forward
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<HubRoundedIcon aria-hidden="true" sx={{ fontSize: 15 }} />}
-            onClick={() => onNavigateTab(26)}
-            sx={{ height: 28, px: 1.25, fontSize: '0.75rem', borderRadius: 1.5, borderColor: 'divider' }}
-          >
-            Topology Map
-          </Button>
-        </Box>
-      </Box>
-
       {/* 1. 4-Card Visual Telemetry Grid */}
       <Box
         sx={{
