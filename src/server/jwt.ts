@@ -7,12 +7,12 @@ export interface UserSession {
   email?: string;
 }
 
-export const AUTH_COOKIE_NAME = 'nextkube_session';
+export const AUTH_COOKIE_NAME = 'portlight_session';
 
 // 32-character secret key for HMAC-SHA256
-const DEFAULT_SECRET = 'nextkube-super-secure-jwt-auth-secret-32chars!';
+const DEFAULT_SECRET = 'portlight-super-secure-jwt-auth-secret-32chars!';
 const SECRET_KEY = new TextEncoder().encode(
-  process.env.NEXTKUBE_AUTH_SECRET || DEFAULT_SECRET
+  process.env.PORTLIGHT_AUTH_SECRET || DEFAULT_SECRET
 );
 
 /**

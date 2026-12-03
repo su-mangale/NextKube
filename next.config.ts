@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
 
     return [
       {
-        // Exclude NextKube built-in API routes from external rewrites
+        // Exclude Portlight built-in API routes from external rewrites
         source: "/api/((?!auth|clusters/connect|clusters/test-connection).*)",
         destination: `${backendUrl}/api/:1*`,
       },

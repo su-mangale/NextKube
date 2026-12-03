@@ -159,7 +159,7 @@ export function AddClusterDialog({ open, onClose, onClusterAdded }: AddClusterDi
       // 1. Save to server-side encrypted vault with bounded timeout
       const { ok, data } = await connectClusterRequest(payload);
       if (!ok || !data.success) {
-        setErrorMessage(data.error || 'Failed to save cluster to NextKube vault.');
+        setErrorMessage(data.error || 'Failed to save cluster to Portlight vault.');
         return;
       }
 

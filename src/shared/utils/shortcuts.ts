@@ -94,8 +94,8 @@ export const DEFAULT_SHORTCUTS: ShortcutItem[] = [
   },
 ];
 
-const STORAGE_KEY = 'nextkube-keyboard-shortcuts';
-const EVENT_NAME = 'nextkube-shortcuts-updated';
+const STORAGE_KEY = 'portlight-keyboard-shortcuts';
+const EVENT_NAME = 'portlight-shortcuts-updated';
 
 export function getStoredShortcuts(): Record<string, string> {
   if (typeof window === 'undefined') return {};

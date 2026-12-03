@@ -84,7 +84,7 @@ html {
 }
 
 /* Smooth GPU-composited motion keyframes */
-@keyframes nextkubeFadeSlideUp {
+@keyframes portlightFadeSlideUp {
   from {
     opacity: 0;
     transform: translateY(6px);
@@ -95,7 +95,7 @@ html {
   }
 }
 
-@keyframes nextkubePanelScaleIn {
+@keyframes portlightPanelScaleIn {
   from {
     opacity: 0;
     transform: scale(0.985);
@@ -106,7 +106,7 @@ html {
   }
 }
 
-@keyframes nextkubePulseDot {
+@keyframes portlightPulseDot {
   0%,
   100% {
     opacity: 1;

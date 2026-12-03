@@ -1,6 +1,6 @@
 # Security, RBAC & Audit Architecture
 
-NextKube implements enterprise-grade security protocols to protect access to Kubernetes control planes, encrypt credentials at rest, and maintain transparent audit trails.
+Portlight implements enterprise-grade security protocols to protect access to Kubernetes control planes, encrypt credentials at rest, and maintain transparent audit trails.
 
 ---
 
@@ -11,34 +11,34 @@ flowchart TD
     Login["Operator enters credentials at /login"] --> API["POST /api/auth/login"]
     API --> Bcrypt["Verify Password Hash (bcryptjs)"]
     Bcrypt -->|Valid| JWT["Generate HS256 JWT Token (jose)"]
-    JWT --> Cookie["Set-Cookie: nextkube_session (HttpOnly, SameSite=Lax, Secure)"]
+    JWT --> Cookie["Set-Cookie: portlight_session (HttpOnly, SameSite=Lax, Secure)"]
     Cookie --> Access["Authenticated Cluster Operations"]
     Bcrypt -->|Invalid| Deny["401 Unauthorized Response"]
 ```
 
 ### 1. HTTP-Only Encrypted Sessions & JWT Secret
-- **Cryptographic Signing Key (`NEXTKUBE_AUTH_SECRET`)**: Session tokens are signed using HMAC-SHA256 (`HS256`) via the `jose` library in [src/server/jwt.ts](file:///Users/mangale/Downloads/github/NextKube/src/server/jwt.ts).
+- **Cryptographic Signing Key (`PORTLIGHT_AUTH_SECRET`)**: Session tokens are signed using HMAC-SHA256 (`HS256`) via the `jose` library in [src/server/jwt.ts](file:///Users/mangale/Downloads/github/Portlight/src/server/jwt.ts).
 - **Tamper Resistance**: Stores operator username and role (`admin`, `operator`, `viewer`). Tampering with the payload invalidates the signature immediately.
-- **Client Protection**: Authentication cookies (`nextkube_session`) are marked `HttpOnly` and `SameSite=Lax`, preventing client-side JavaScript access and cross-site scripting (XSS) session theft.
+- **Client Protection**: Authentication cookies (`portlight_session`) are marked `HttpOnly` and `SameSite=Lax`, preventing client-side JavaScript access and cross-site scripting (XSS) session theft.
 - **Lifespan**: Tokens expire automatically after 12 hours.
-- **Production Requirement**: Always supply a custom, cryptographically secure 32+ character key (`NEXTKUBE_AUTH_SECRET`) in Docker and production to prevent attackers from forging administrative JWTs using the open-source repository defaults.
+- **Production Requirement**: Always supply a custom, cryptographically secure 32+ character key (`PORTLIGHT_AUTH_SECRET`) in Docker and production to prevent attackers from forging administrative JWTs using the open-source repository defaults.
 
 ---
 
-## 🛡️ Cluster Vault & Credential Encryption (`NEXTKUBE_ENCRYPTION_KEY`)
+## 🛡️ Cluster Vault & Credential Encryption (`PORTLIGHT_ENCRYPTION_KEY`)
 
-Kubernetes `kubeconfig` payloads, private keys, and service account Bearer tokens stored in `.nextkube/clusters.json` are encrypted using **AES-256-GCM** (Galois/Counter Mode) in [src/server/cluster-vault.ts](file:///Users/mangale/Downloads/github/NextKube/src/server/cluster-vault.ts):
-- **Master Encryption Key (`NEXTKUBE_ENCRYPTION_KEY`)**: Vault encryption keys are derived using SHA-256 digests over `NEXTKUBE_ENCRYPTION_KEY`.
+Kubernetes `kubeconfig` payloads, private keys, and service account Bearer tokens stored in `.portlight/clusters.json` are encrypted using **AES-256-GCM** (Galois/Counter Mode) in [src/server/cluster-vault.ts](file:///Users/mangale/Downloads/github/Portlight/src/server/cluster-vault.ts):
+- **Master Encryption Key (`PORTLIGHT_ENCRYPTION_KEY`)**: Vault encryption keys are derived using SHA-256 digests over `PORTLIGHT_ENCRYPTION_KEY`.
 - **Authenticated Encryption**: Ensures confidentiality and cryptographic integrity verification via 16-byte authentication tags (`authTag`).
 - **Initialization Vectors (IV)**: A distinct cryptographically random 12-byte IV is generated per cluster encryption.
-- **Zero Plaintext Storage**: Even with physical or volume snapshot access to the `.nextkube/` directory, cluster tokens and certificates cannot be decrypted without the master key.
-- **Container Decryption Requirement**: In Docker / Kubernetes environments with persistent volume mounts, the container must be supplied with the exact same `NEXTKUBE_ENCRYPTION_KEY` across restarts and upgrades to read previously attached cluster credentials.
+- **Zero Plaintext Storage**: Even with physical or volume snapshot access to the `.portlight/` directory, cluster tokens and certificates cannot be decrypted without the master key.
+- **Container Decryption Requirement**: In Docker / Kubernetes environments with persistent volume mounts, the container must be supplied with the exact same `PORTLIGHT_ENCRYPTION_KEY` across restarts and upgrades to read previously attached cluster credentials.
 
 ---
 
 ## 👥 Role-Based Access Control (RBAC)
 
-NextKube defines three operator tiers:
+Portlight defines three operator tiers:
 
 | Role | Permissions | Use Case |
 |---|---|---|
@@ -50,7 +50,7 @@ NextKube defines three operator tiers:
 
 ## 📜 Audit Logging
 
-Every mutation dispatched through NextKube is captured by the audit engine in [src/server/audit.ts](file:///Users/mangale/Downloads/github/NextKube/src/server/audit.ts):
+Every mutation dispatched through Portlight is captured by the audit engine in [src/server/audit.ts](file:///Users/mangale/Downloads/github/Portlight/src/server/audit.ts):
 - **Tracked Operations**:
   - `SCALE_REPLICAS`: Target deployment, old vs. new replica count, operator identity.
   - `ROLLOUT_RESTART`: Triggering deployment rollout update.

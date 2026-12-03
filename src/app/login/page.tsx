@@ -145,9 +145,9 @@ function LoginForm() {
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, pointerEvents: 'auto' }}>
-          <Box component="img" src="/icon.svg" alt="NextKube" sx={{ width: 28, height: 28, borderRadius: 1 }} />
+          <Box component="img" src="/icon.svg" alt="Portlight" sx={{ width: 28, height: 28, borderRadius: 1 }} />
           <Typography sx={{ fontWeight: 600, fontSize: '0.95rem', letterSpacing: '-0.02em', color: 'text.primary' }}>
-            NextKube
+            Portlight
           </Typography>
         </Box>
 

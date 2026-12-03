@@ -6,7 +6,7 @@ on:
       app_name:
         required: true
         type: string
-        description: "The name of the application (e.g. nextkube)"
+        description: "The name of the application (e.g. portlight)"
       dockerfile_path:
         required: true
         type: string
@@ -14,7 +14,7 @@ on:
       image_name:
         required: true
         type: string
-        description: "Name of the target Docker image (e.g. nextkube)"
+        description: "Name of the target Docker image (e.g. portlight)"
       platforms:
         required: false
         type: string

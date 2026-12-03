@@ -1,14 +1,14 @@
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: nextkube
-  namespace: nextkube-system
+  name: portlight
+  namespace: portlight-system
   labels:
-    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/name: portlight
     app.kubernetes.io/component: gitops
 spec:
-  image: ghcr.io/su-mangale/nextkube
+  image: ghcr.io/su-mangale/portlight
   interval: 2m
-  # Uncomment if ghcr.io/su-mangale/nextkube is private (dockerconfigjson secret):
+  # Uncomment if ghcr.io/su-mangale/portlight is private (dockerconfigjson secret):
   # secretRef:
   #   name: ghcr-pull-secret

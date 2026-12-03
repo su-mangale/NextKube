@@ -817,10 +817,10 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
                 sx={{ borderRadius: 2 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  NextKube AI SRE Copilot · Human-Validated Remediations
+                  Portlight AI SRE Copilot · Human-Validated Remediations
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Paste your Google Gemini, OpenAI, Anthropic, or OpenAI-Compatible API token below to auto-load models available to your key (free or paid tier). NextKube AI inspects live telemetry to perform root-cause analysis and propose remediations — every fix runs a Kubernetes dry-run and requires your validation before applying.
+                  Paste your Google Gemini, OpenAI, Anthropic, or OpenAI-Compatible API token below to auto-load models available to your key (free or paid tier). Portlight AI inspects live telemetry to perform root-cause analysis and propose remediations — every fix runs a Kubernetes dry-run and requires your validation before applying.
                 </Typography>
               </Alert>
 
@@ -1070,7 +1070,7 @@ export function SettingsDialog({ open, onClose, zIndex, onFocus, embedded = fals
             }}
           >
             <Typography variant="caption" sx={{ color: isDark ? '#8b949e' : '#64748b', fontSize: '0.75rem' }}>
-              NextKube System Workspace Preferences
+              Portlight System Workspace Preferences
             </Typography>
 
             <Button

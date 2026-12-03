@@ -15,7 +15,7 @@ export interface StoredUser {
 export type SanitizedUser = Omit<StoredUser, 'hash'>;
 
 // Persistent User Store Configuration
-const STORE_DIR = path.join(process.cwd(), '.nextkube');
+const STORE_DIR = path.join(process.cwd(), '.portlight');
 const USERS_FILE = path.join(STORE_DIR, 'users.json');
 
 function ensureStoreDir(): void {
@@ -24,27 +24,27 @@ function ensureStoreDir(): void {
       fs.mkdirSync(STORE_DIR, { recursive: true });
     }
   } catch (err) {
-    console.warn('[NextKube Auth] Could not ensure store directory:', err);
+    console.warn('[Portlight Auth] Could not ensure store directory:', err);
   }
 }
 
 const USERS_SYNC_INTERVAL_MS = 60_000;
 
 const globalForAuthCache = globalThis as typeof globalThis & {
-  __nextkubeAuthUsersCache?: {
+  __portlightAuthUsersCache?: {
     cachedUsers: StoredUser[] | null;
     lastUsersSync: number;
   };
 };
 
 function getUsersCache() {
-  if (!globalForAuthCache.__nextkubeAuthUsersCache) {
-    globalForAuthCache.__nextkubeAuthUsersCache = {
+  if (!globalForAuthCache.__portlightAuthUsersCache) {
+    globalForAuthCache.__portlightAuthUsersCache = {
       cachedUsers: null,
       lastUsersSync: 0,
     };
   }
-  return globalForAuthCache.__nextkubeAuthUsersCache;
+  return globalForAuthCache.__portlightAuthUsersCache;
 }
 
 async function syncUsersFromKubeSecret(): Promise<StoredUser[]> {
@@ -75,7 +75,7 @@ async function syncUsersFromKubeSecret(): Promise<StoredUser[]> {
 }
 
 /**
- * Reads persistent users from .nextkube/users.json with K8s Secret replication.
+ * Reads persistent users from .portlight/users.json with K8s Secret replication.
  * If file does not exist, seeds it with initial default admin.
  */
 export function readStoredUsers(): StoredUser[] {
@@ -91,8 +91,8 @@ export function readStoredUsers(): StoredUser[] {
   }
 
   ensureStoreDir();
-  const defaultUsername = process.env.NEXTKUBE_ADMIN_USER || 'admin';
-  const defaultPassword = process.env.NEXTKUBE_ADMIN_PASSWORD || 'admin123';
+  const defaultUsername = process.env.PORTLIGHT_ADMIN_USER || 'admin';
+  const defaultPassword = process.env.PORTLIGHT_ADMIN_PASSWORD || 'admin123';
   const salt = bcrypt.genSaltSync(10);
   const hash = bcrypt.hashSync(defaultPassword, salt);
   const fallbackAdmin: StoredUser = {
@@ -108,7 +108,7 @@ export function readStoredUsers(): StoredUser[] {
       try {
         fs.writeFileSync(USERS_FILE, JSON.stringify([fallbackAdmin], null, 2), 'utf-8');
       } catch (err) {
-        console.warn('[NextKube Auth] Failed to write initial users.json to disk (filesystem may be read-only):', err);
+        console.warn('[Portlight Auth] Failed to write initial users.json to disk (filesystem may be read-only):', err);
       }
       cache.cachedUsers = [fallbackAdmin];
       return [fallbackAdmin];
@@ -123,13 +123,13 @@ export function readStoredUsers(): StoredUser[] {
     cache.cachedUsers = [fallbackAdmin];
     return [fallbackAdmin];
   } catch (err) {
-    console.warn('[NextKube Auth] Error reading users.json from disk, falling back to in-memory admin:', err);
+    console.warn('[Portlight Auth] Error reading users.json from disk, falling back to in-memory admin:', err);
     return cache.cachedUsers || [fallbackAdmin];
   }
 }
 
 /**
- * Writes users list back to .nextkube/users.json and replicates to K8s Secret.
+ * Writes users list back to .portlight/users.json and replicates to K8s Secret.
  */
 export function writeStoredUsers(users: StoredUser[]): void {
   const cache = getUsersCache();
@@ -139,12 +139,12 @@ export function writeStoredUsers(users: StoredUser[]): void {
     ensureStoreDir();
     fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf-8');
   } catch (err) {
-    console.error('[NextKube Auth] Error writing users.json to disk:', err);
+    console.error('[Portlight Auth] Error writing users.json to disk:', err);
   }
 
   // Replicate to in-cluster Kubernetes Secret for cross-replica sync
   writeKubeSecretKey('users.json', JSON.stringify(users, null, 2)).catch((err) => {
-    console.warn('[NextKube Auth] Could not sync users to Kubernetes Secret:', err?.message || err);
+    console.warn('[Portlight Auth] Could not sync users to Kubernetes Secret:', err?.message || err);
   });
 }
 

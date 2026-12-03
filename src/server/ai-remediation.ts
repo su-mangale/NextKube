@@ -21,7 +21,7 @@ function logRemediation(
   event: string,
   meta: Record<string, unknown> = {}
 ) {
-  const line = `[NextKube][AI-Remediate] ${new Date().toISOString()} ${event} ${JSON.stringify(meta)}`;
+  const line = `[Portlight][AI-Remediate] ${new Date().toISOString()} ${event} ${JSON.stringify(meta)}`;
   if (level === 'error') console.error(line);
   else if (level === 'warn') console.warn(line);
   else console.info(line);

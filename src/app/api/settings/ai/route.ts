@@ -77,7 +77,7 @@ export async function PUT(req: NextRequest) {
       : 'gemini';
     const model = String(body?.model || '');
 
-    console.info(`[NextKube][AI-API] PUT /api/settings/ai user=${user.username} provider=${provider} model=${model}`);
+    console.info(`[Portlight][AI-API] PUT /api/settings/ai user=${user.username} provider=${provider} model=${model}`);
 
     const updated = await saveAiSettings({
       enabled: true,
@@ -98,7 +98,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json(updated);
   } catch (err: any) {
     const message = err?.message || 'Failed to save AI diagnostics settings.';
-    console.error(`[NextKube][AI-API] PUT /api/settings/ai failed user=${user.username}:`, message);
+    console.error(`[Portlight][AI-API] PUT /api/settings/ai failed user=${user.username}:`, message);
     await auditAiEvent(req, user.username, {
       action: 'AI_SETTINGS_SAVE',
       details: 'Failed to save BYOK LLM settings',
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
       : 'gemini';
     const model = String(body?.model || '');
 
-    console.info(`[NextKube][AI-API] POST /api/settings/ai user=${user.username} provider=${provider} model=${model}`);
+    console.info(`[Portlight][AI-API] POST /api/settings/ai user=${user.username} provider=${provider} model=${model}`);
 
     const result = await testAiConnection({
       provider,
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err: any) {
     const message = err?.message || 'Connection test failed.';
-    console.error(`[NextKube][AI-API] POST /api/settings/ai failed user=${user.username}:`, message);
+    console.error(`[Portlight][AI-API] POST /api/settings/ai failed user=${user.username}:`, message);
     return NextResponse.json(
       { success: false, latencyMs: 0, error: message },
       { status: 400 }
@@ -167,7 +167,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  console.info(`[NextKube][AI-API] DELETE /api/settings/ai user=${user.username}`);
+  console.info(`[Portlight][AI-API] DELETE /api/settings/ai user=${user.username}`);
   const settings = await deleteAiSettings();
   await auditAiEvent(req, user.username, {
     action: 'AI_SETTINGS_DELETE',

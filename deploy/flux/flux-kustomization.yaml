@@ -1,10 +1,10 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: nextkube
-  namespace: nextkube-system
+  name: portlight
+  namespace: portlight-system
   labels:
-    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/name: portlight
     app.kubernetes.io/component: gitops
 spec:
   interval: 2m
@@ -14,6 +14,6 @@ spec:
   wait: true
   sourceRef:
     kind: GitRepository
-    name: nextkube
+    name: portlight
   path: ./deploy
-  targetNamespace: nextkube-system
+  targetNamespace: portlight-system

@@ -1,10 +1,10 @@
-# NextKube ☸️🚀
+# Portlight ☸️🚀
 
 > **High-Performance Standalone Kubernetes Cluster Operations & Management Console**  
 > *Built with Next.js 16 (App Router), React 19, TypeScript, and Material-UI v9.*
 
-[![CI/CD Build](https://github.com/su-mangale/NextKube/actions/workflows/build-nextkube.yml/badge.svg)](https://github.com/su-mangale/NextKube/actions/workflows/build-nextkube.yml)
-[![Docker Image](https://img.shields.io/badge/docker%20image-ghcr.io-blue?logo=docker)](https://github.com/su-mangale/NextKube/pkgs/container/nextkube)
+[![CI/CD Build](https://github.com/su-mangale/NextKube/actions/workflows/build-portlight.yml/badge.svg)](https://github.com/su-mangale/NextKube/actions/workflows/build-portlight.yml)
+[![Docker Image](https://img.shields.io/badge/docker%20image-ghcr.io-blue?logo=docker)](https://github.com/su-mangale/NextKube/pkgs/container/portlight)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.2-61DAFB?logo=react)](https://react.dev/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Client%20v2-326CE5?logo=kubernetes)](https://kubernetes.io/)
@@ -12,9 +12,9 @@
 
 ---
 
-## 📖 What is NextKube?
+## 📖 What is Portlight?
 
-**NextKube** is an operator-first, modern web console designed to make day-to-day Kubernetes operations fast, visual, and secure. Unlike bloated legacy dashboards that require heavy in-cluster agents and complex ingress setups, NextKube operates as a **zero-dependency standalone engine**:
+**Portlight** is an operator-first, modern web console designed to make day-to-day Kubernetes operations fast, visual, and secure. Unlike bloated legacy dashboards that require heavy in-cluster agents and complex ingress setups, Portlight operates as a **zero-dependency standalone engine**:
 - It connects directly to your Kubernetes API servers (Kind, Minikube, or cloud-hosted EKS/GKE/AKS).
 - Provides live workload telemetry, crash anomaly detection, and interactive container terminal execution right in your browser.
 - Encrypts cluster access credentials at rest with **AES-256-GCM**, safeguarding your clusters.
@@ -74,7 +74,7 @@ Persistent theme toggling (Dark & Light modes), AI SRE Copilot provider configur
 - **In-Pod Exec Shell**: Direct WebSocket terminal execution into any container with multi-session tabs, full-screen mode, and responsive cursor resizing.
 - **Interactive Replica Scaling**: Scale Deployments, StatefulSets, and ReplicaSets with RFC 6902 JSON patch guarantees.
 
-### 13. NextKube AI SRE Copilot & Root-Cause Analysis (RCA)
+### 13. Portlight AI SRE Copilot & Root-Cause Analysis (RCA)
 1-click SRE diagnosis for failing or crashing pods (`CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, `Pending`):
 - Correlates termination exit codes, Kubernetes warning events, and container log crash dumps.
 - Generates concrete, dry-run validated YAML remediation patches with visual diff preview and 1-click **"Apply Remediation Patch"** with audit trail logging.
@@ -94,21 +94,21 @@ Interactive revision timeline, split/unified diff views, metadata noise sanitiza
 
 ---
 
-## 🏗️ How NextKube Works
+## 🏗️ How Portlight Works
 
-NextKube combines a server-rendered Next.js frontend with an intelligent backend proxy that interfaces directly with your Kubernetes API servers and container runtimes.
+Portlight combines a server-rendered Next.js frontend with an intelligent backend proxy that interfaces directly with your Kubernetes API servers and container runtimes.
 
 ```mermaid
 flowchart TD
     subgraph Browser["Operator Browser"]
-        Dashboard["NextKube Web Console (Next.js 16 / React 19)"]
+        Dashboard["Portlight Web Console (Next.js 16 / React 19)"]
         Dock["Floating ActionDock (Shell, YAML, Settings)"]
         Terminal["Xterm.js Canvas Shell"]
     end
 
-    subgraph Server["NextKube Standalone Container"]
+    subgraph Server["Portlight Standalone Container"]
         AuthMiddleware["JWT Session Middleware"]
-        ClusterVault["AES-256-GCM Vault (.nextkube)"]
+        ClusterVault["AES-256-GCM Vault (.portlight)"]
         K8sEngine["@kubernetes/client-node Engine"]
         WSServer["WebSocket Terminal Multiplexer (node-pty)"]
     end
@@ -151,7 +151,7 @@ Explore dedicated, in-depth documentation in the [`docs/`](docs/) directory:
 ```bash
 # Clone the repository
 git clone https://github.com/su-mangale/NextKube.git
-cd NextKube
+cd Portlight
 
 # Install dependencies
 npm install
@@ -163,18 +163,18 @@ npm run dev
 ### 2. Run with Docker
 ```bash
 # Run latest pre-built container from GitHub Container Registry
-docker run -d --name nextkube \
+docker run -d --name portlight \
   -p 3000:3000 \
-  -v nextkube-vault:/app/.nextkube \
-  -e NEXTKUBE_AUTH_SECRET="$(openssl rand -hex 16)" \
-  -e NEXTKUBE_ENCRYPTION_KEY="$(openssl rand -hex 16)" \
-  ghcr.io/su-mangale/nextkube:latest
+  -v portlight-vault:/app/.portlight \
+  -e PORTLIGHT_AUTH_SECRET="$(openssl rand -hex 16)" \
+  -e PORTLIGHT_ENCRYPTION_KEY="$(openssl rand -hex 16)" \
+  ghcr.io/su-mangale/portlight:latest
 ```
 
 > [!IMPORTANT]
-> **Why are `NEXTKUBE_AUTH_SECRET` and `NEXTKUBE_ENCRYPTION_KEY` needed on Docker?**
-> - **`NEXTKUBE_AUTH_SECRET`**: Signs and verifies HMAC-SHA256 operator JWT session cookies (`nextkube_session`). Setting a unique key prevents forged session tokens and keeps operators logged in across container restarts.
-> - **`NEXTKUBE_ENCRYPTION_KEY`**: Master key for AES-256-GCM encryption of attached cluster credentials (kubeconfigs and bearer tokens) stored in `.nextkube/clusters.json`. A persistent key ensures the container can decrypt your saved cluster credentials across updates and volume mounts.
+> **Why are `PORTLIGHT_AUTH_SECRET` and `PORTLIGHT_ENCRYPTION_KEY` needed on Docker?**
+> - **`PORTLIGHT_AUTH_SECRET`**: Signs and verifies HMAC-SHA256 operator JWT session cookies (`portlight_session`). Setting a unique key prevents forged session tokens and keeps operators logged in across container restarts.
+> - **`PORTLIGHT_ENCRYPTION_KEY`**: Master key for AES-256-GCM encryption of attached cluster credentials (kubeconfigs and bearer tokens) stored in `.portlight/clusters.json`. A persistent key ensures the container can decrypt your saved cluster credentials across updates and volume mounts.
 > - **Production Hardening**: Overriding the development fallback secrets ensures that no public default keys from the open-source repository can decrypt your vault or forge admin sessions.
 
 Open [http://localhost:3000](http://localhost:3000) and log in with operator username `admin`.

@@ -370,7 +370,7 @@ export function PodDiagnosticDialog({
       ...(followUpMessages.length
         ? [
             '#### SRE Chat Notes',
-            ...followUpMessages.map((m) => `**${m.role === 'user' ? 'Operator' : 'NextKube AI'}:** ${m.content}\n`),
+            ...followUpMessages.map((m) => `**${m.role === 'user' ? 'Operator' : 'Portlight AI'}:** ${m.content}\n`),
           ]
         : []),
     ];
@@ -635,7 +635,7 @@ export function PodDiagnosticDialog({
       elevation={16}
       onMouseDown={onFocus}
       role="dialog"
-      aria-label={`NextKube AI SRE Chat for ${podName}`}
+      aria-label={`Portlight AI SRE Chat for ${podName}`}
       sx={{
         position: 'fixed',
         right: { xs: 8, sm: 20 },
@@ -683,7 +683,7 @@ export function PodDiagnosticDialog({
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, flexWrap: 'wrap' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
-                NextKube AI
+                Portlight AI
               </Typography>
               {report?.modelName && (
                 <Chip
@@ -761,7 +761,7 @@ export function PodDiagnosticDialog({
               {expanded ? <CloseFullscreenRoundedIcon fontSize="small" /> : <OpenInFullRoundedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-          <IconButton size="small" aria-label="Close NextKube AI chat" onClick={onClose}>
+          <IconButton size="small" aria-label="Close Portlight AI chat" onClick={onClose}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Box>
@@ -1459,7 +1459,7 @@ export function PodDiagnosticDialog({
           placeholder={
             report?.analysisEngine === 'unconfigured'
               ? 'Configure your LLM API key first to start troubleshooting...'
-              : 'Ask NextKube AI anything (alternative fixes, diff explanation, safer rollout)...'
+              : 'Ask Portlight AI anything (alternative fixes, diff explanation, safer rollout)...'
           }
           value={draftInput}
           onChange={(e) => setDraftInput(e.target.value)}
@@ -1481,7 +1481,7 @@ export function PodDiagnosticDialog({
           <span>
             <IconButton
               color="primary"
-              aria-label="Send message to NextKube AI"
+              aria-label="Send message to Portlight AI"
               disabled={!draftInput.trim() || chatSending || !report || report.analysisEngine === 'unconfigured'}
               onClick={() => handleSendFollowUp()}
               sx={{

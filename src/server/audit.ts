@@ -39,7 +39,7 @@ export interface AuditLogEntry {
   userAgent?: string;
 }
 
-const VAULT_DIR = path.join(process.cwd(), '.nextkube');
+const VAULT_DIR = path.join(process.cwd(), '.portlight');
 const AUDIT_FILE = path.join(VAULT_DIR, 'audit.jsonl');
 
 function ensureDir() {
@@ -77,7 +77,7 @@ export function parseUserAgent(ua?: string): string {
 }
 
 /**
- * Record an audit event into persistent storage (.nextkube/audit.jsonl)
+ * Record an audit event into persistent storage (.portlight/audit.jsonl)
  */
 export async function recordAuditEvent(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): Promise<AuditLogEntry> {
   ensureDir();
@@ -92,7 +92,7 @@ export async function recordAuditEvent(entry: Omit<AuditLogEntry, 'id' | 'timest
     const line = JSON.stringify(fullEntry) + '\n';
     fs.appendFileSync(AUDIT_FILE, line, { encoding: 'utf-8' });
     console.info(
-      `[NextKube][Audit] ${fullEntry.timestamp} user=${fullEntry.user} action=${fullEntry.action} resource=${fullEntry.resourceType}/${fullEntry.namespace}/${fullEntry.resourceName} status=${fullEntry.status}${fullEntry.details ? ` details=${JSON.stringify(fullEntry.details)}` : ''}${fullEntry.errorMessage ? ` error=${JSON.stringify(fullEntry.errorMessage)}` : ''}`
+      `[Portlight][Audit] ${fullEntry.timestamp} user=${fullEntry.user} action=${fullEntry.action} resource=${fullEntry.resourceType}/${fullEntry.namespace}/${fullEntry.resourceName} status=${fullEntry.status}${fullEntry.details ? ` details=${JSON.stringify(fullEntry.details)}` : ''}${fullEntry.errorMessage ? ` error=${JSON.stringify(fullEntry.errorMessage)}` : ''}`
     );
   } catch (err) {
     console.error('[AuditEngine] Failed to append audit log:', err);

@@ -942,7 +942,7 @@ export async function fetchHTTPRoutes(clusterId: string, namespace?: string): Pr
     {
       name: 'api-service-route',
       namespace: namespace && namespace !== 'all' ? namespace : 'default',
-      hostnames: 'api.nextkube.platform.io',
+      hostnames: 'api.portlight.platform.io',
       parentRefs: 'public-edge-gateway',
       rulesCount: 3,
       age: '12d',
@@ -950,7 +950,7 @@ export async function fetchHTTPRoutes(clusterId: string, namespace?: string): Pr
     {
       name: 'auth-service-route',
       namespace: namespace && namespace !== 'all' ? namespace : 'default',
-      hostnames: 'auth.nextkube.platform.io',
+      hostnames: 'auth.portlight.platform.io',
       parentRefs: 'public-edge-gateway',
       rulesCount: 2,
       age: '12d',
@@ -1757,7 +1757,7 @@ export async function fetchResourceYamlContent(
       namespace: namespace || 'default',
       labels: {
         'app.kubernetes.io/name': name,
-        'app.kubernetes.io/managed-by': 'nextkube',
+        'app.kubernetes.io/managed-by': 'portlight',
       },
     },
     spec: {
@@ -1881,7 +1881,7 @@ export async function applyManifestYaml(
           doc,
           undefined,
           undefined,
-          'nextkube',
+          'portlight',
           true,
           k8s.PatchStrategy.ServerSideApply
         );
@@ -3146,7 +3146,7 @@ export async function installHelmChart(
     revision: 1,
     updated: new Date().toISOString(),
     age: 'just now',
-    message: `Installed ${chartName} release '${releaseName}' via NextKube App Store`,
+    message: `Installed ${chartName} release '${releaseName}' via Portlight App Store`,
     revisions: [
       {
         revision: 1,
@@ -3154,7 +3154,7 @@ export async function installHelmChart(
         status: 'deployed',
         chart: `${chartName}-${version}`,
         appVersion,
-        description: 'Initial release installation from NextKube App Store',
+        description: 'Initial release installation from Portlight App Store',
       },
     ],
   };
@@ -3326,7 +3326,7 @@ export async function fetchWorkloadRolloutHistory(
         metadata: {
           name,
           namespace,
-          labels: { app: name, tier: 'backend', 'app.kubernetes.io/managed-by': 'nextkube' },
+          labels: { app: name, tier: 'backend', 'app.kubernetes.io/managed-by': 'portlight' },
         },
         spec: {
           replicas: 3,
@@ -5434,7 +5434,7 @@ export async function cloneNamespaceResources(
               kind: 'Namespace',
               metadata: {
                 name: req.targetNamespace,
-                labels: { 'nextkube.io/cloned-from': req.sourceNamespace },
+                labels: { 'portlight.io/cloned-from': req.sourceNamespace },
               },
             },
           });
