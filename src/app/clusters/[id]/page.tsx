@@ -64,11 +64,9 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrowsRounded';
 import BlockIcon from '@mui/icons-material/BlockRounded';
 import LockOpenIcon from '@mui/icons-material/LockOpenRounded';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServicesRounded';
-import DynamicFeedIcon from '@mui/icons-material/DynamicFeedRounded';
 import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import { useQueryClient } from '@tanstack/react-query';
@@ -2843,27 +2841,6 @@ spec:
             </Select>
           </FormControl>
 
-          <Tooltip title="Clone Namespace & Export Multi-Doc YAML">
-            <IconButton
-              aria-label="Clone namespace and export YAML"
-              onClick={() => setNamespaceClonerOpen(true)}
-              size="small"
-              sx={{
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 1.5,
-                p: 0.65,
-                color: 'text.secondary',
-                '&:hover': {
-                  bgcolor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
-                  color: 'primary.main',
-                },
-              }}
-            >
-              <DynamicFeedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-
           {execSessions.map((sess) => (
             <Chip
               key={sess.id}
@@ -2888,83 +2865,6 @@ spec:
               }}
             />
           ))}
-
-          {healthData && (
-            <Tooltip title={`Cluster Health Score: ${healthData.score}% (${healthData.anomalies.length} anomalies) — Click to run NextKube AI Cluster Diagnosis`}>
-              <Chip
-                size="small"
-                onClick={() =>
-                  setDiagnosticTarget({
-                    type: 'cluster',
-                    name: clusterMeta?.name || effectiveClusterId,
-                    namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
-                  })
-                }
-                icon={
-                  <Box
-                    component="span"
-                    sx={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      ml: '8px !important',
-                      bgcolor:
-                        healthData.score >= 85
-                          ? '#22c55e'
-                          : healthData.score >= 60
-                            ? '#f59e0b'
-                            : '#ef4444',
-                      animation: 'nextkubePulseDot 2.4s ease-in-out infinite',
-                    }}
-                  />
-                }
-                label={`Health ${healthData.score}%`}
-                sx={{
-                  height: 30,
-                  cursor: 'pointer',
-                  fontFamily: MONO_FONT_FAMILY,
-                  fontVariantNumeric: 'tabular-nums',
-                  fontSize: '0.73rem',
-                  fontWeight: 700,
-                  display: { xs: 'none', md: 'inline-flex' },
-                  bgcolor:
-                    healthData.score >= 85
-                      ? isDark
-                        ? 'rgba(34, 197, 94, 0.12)'
-                        : 'rgba(22, 163, 74, 0.08)'
-                      : healthData.score >= 60
-                        ? isDark
-                          ? 'rgba(245, 158, 11, 0.12)'
-                          : 'rgba(217, 119, 6, 0.08)'
-                        : isDark
-                          ? 'rgba(239, 68, 68, 0.14)'
-                          : 'rgba(220, 38, 38, 0.09)',
-                  border: '1px solid',
-                  borderColor:
-                    healthData.score >= 85
-                      ? 'rgba(34, 197, 94, 0.3)'
-                      : healthData.score >= 60
-                        ? 'rgba(245, 158, 11, 0.3)'
-                        : 'rgba(239, 68, 68, 0.35)',
-                  color:
-                    healthData.score >= 85
-                      ? isDark
-                        ? '#4ade80'
-                        : '#15803d'
-                      : healthData.score >= 60
-                        ? isDark
-                          ? '#fbbf24'
-                          : '#b45309'
-                        : isDark
-                          ? '#f87171'
-                          : '#b91c1c',
-                  '&:hover': {
-                    filter: 'brightness(1.08)',
-                  },
-                }}
-              />
-            </Tooltip>
-          )}
 
           <Tooltip
             title={
@@ -5084,28 +4984,6 @@ spec:
           },
         }}
       >
-        <MenuItem
-          onClick={() => {
-            setWorkspaceMenuAnchorEl(null);
-            setAddClusterOpen(true);
-          }}
-        >
-          <ListItemIcon>
-            <CloudUploadRoundedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText primary="Connect New Cluster" />
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            setWorkspaceMenuAnchorEl(null);
-            setSwitchClusterOpen(true);
-          }}
-        >
-          <ListItemIcon>
-            <SwapHorizRoundedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText primary="Switch Cluster" />
-        </MenuItem>
         <MenuItem
           onClick={() => {
             setWorkspaceMenuAnchorEl(null);
