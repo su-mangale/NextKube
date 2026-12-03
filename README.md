@@ -3,8 +3,8 @@
 > **High-Performance Standalone Kubernetes Cluster Operations & Management Console**  
 > *Built with Next.js 16 (App Router), React 19, TypeScript, and Material-UI v9.*
 
-[![CI/CD Build](https://github.com/su-mangale/NextKube/actions/workflows/build-portlight.yml/badge.svg)](https://github.com/su-mangale/NextKube/actions/workflows/build-portlight.yml)
-[![Docker Image](https://img.shields.io/badge/docker%20image-ghcr.io-blue?logo=docker)](https://github.com/su-mangale/NextKube/pkgs/container/portlight)
+[![CI/CD Build](https://github.com/su-mangale/PortLight/actions/workflows/build-portlight.yml/badge.svg)](https://github.com/su-mangale/PortLight/actions/workflows/build-portlight.yml)
+[![Docker Image](https://img.shields.io/badge/docker%20image-ghcr.io-blue?logo=docker)](https://github.com/su-mangale/PortLight/pkgs/container/portlight)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.2-61DAFB?logo=react)](https://react.dev/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Client%20v2-326CE5?logo=kubernetes)](https://kubernetes.io/)
@@ -150,7 +150,7 @@ Explore dedicated, in-depth documentation in the [`docs/`](docs/) directory:
 ### 1. Run with Node.js
 ```bash
 # Clone the repository
-git clone https://github.com/su-mangale/NextKube.git
+git clone https://github.com/su-mangale/PortLight.git
 cd Portlight
 
 # Install dependencies

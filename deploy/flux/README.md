@@ -4,7 +4,7 @@ These manifests configure end-to-end FluxCD GitOps continuous delivery and autom
 
 ## Files Included
 
-1. **`gitrepository.yaml`** — Watches `https://github.com/su-mangale/NextKube.git` (`production` branch).
+1. **`gitrepository.yaml`** — Watches `https://github.com/su-mangale/PortLight.git` (`production` branch).
 2. **`imagerepository.yaml`** — Scans `ghcr.io/su-mangale/portlight` every `2m` for new CI builds.
 3. **`imagepolicy.yaml`** — Selects the newest immutable timestamped CI tag matching `YYYYMMDDTHHMMSSZ-sha-<commit>` (emitted by `.github/workflows/_reusable-build.yml`).
 4. **`imageupdateautomation.yaml`** — Commits updated image tags back to `./deploy` on branch `production` using Flux setters.
