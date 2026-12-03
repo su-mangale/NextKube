@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (error: any) {
-    console.error('[NextKube Auth API] Login Error:', error?.message || error, error?.stack);
+    console.error('[Portlight Auth API] Login Error:', error?.message || error, error?.stack);
     return NextResponse.json(
       { error: error?.message || 'Internal authentication server error.' },
       { status: 500 }

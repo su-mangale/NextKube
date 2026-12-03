@@ -1,12 +1,12 @@
 # Docker & CI/CD Deployment Guide
 
-NextKube is designed from the ground up for containerized deployment, featuring a multi-stage Alpine Docker build and automated GitHub Actions CI/CD with GitOps FluxCD tagging.
+Portlight is designed from the ground up for containerized deployment, featuring a multi-stage Alpine Docker build and automated GitHub Actions CI/CD with GitOps FluxCD tagging.
 
 ---
 
 ## 🐳 Production Docker Build
 
-The NextKube [Dockerfile](file:///Users/mangale/Downloads/github/NextKube/Dockerfile) leverages a 3-stage build to produce a compact, production-ready runner image:
+The Portlight [Dockerfile](file:///Users/mangale/Downloads/github/Portlight/Dockerfile) leverages a 3-stage build to produce a compact, production-ready runner image:
 
 1. **`base`**: Node 24 Alpine with `libc6-compat` for musl compatibility.
 2. **`deps`**: Installs build essentials (`python3 make g++`) required for native `node-pty` compilation and runs `npm ci`.
@@ -16,67 +16,67 @@ The NextKube [Dockerfile](file:///Users/mangale/Downloads/github/NextKube/Docker
 ### Building Locally
 
 ```bash
-docker build -t nextkube:latest .
+docker build -t portlight:latest .
 ```
 
 ### Running Locally
 
 ```bash
-docker run -d --name nextkube \
+docker run -d --name portlight \
   -p 3000:3000 \
-  -v nextkube-vault:/app/.nextkube \
-  -e NEXTKUBE_AUTH_SECRET="$(openssl rand -hex 16)" \
-  -e NEXTKUBE_ENCRYPTION_KEY="$(openssl rand -hex 16)" \
-  nextkube:latest
+  -v portlight-vault:/app/.portlight \
+  -e PORTLIGHT_AUTH_SECRET="$(openssl rand -hex 16)" \
+  -e PORTLIGHT_ENCRYPTION_KEY="$(openssl rand -hex 16)" \
+  portlight:latest
 ```
 
 ---
 
 ## 🔐 Environment Security Variables (Why They Are Needed on Docker)
 
-When running NextKube in Docker, two environment variables are essential for security and state persistence:
+When running Portlight in Docker, two environment variables are essential for security and state persistence:
 
 | Variable | Cryptographic Purpose | Minimum Length | Default / Fallback |
 |---|---|---|---|
-| **`NEXTKUBE_AUTH_SECRET`** | Signs & verifies HMAC-SHA256 (`HS256`) operator session cookies (`nextkube_session`). | 32 characters | Hardcoded repo fallback string |
-| **`NEXTKUBE_ENCRYPTION_KEY`** | Master key for **AES-256-GCM** encryption of cluster credentials (kubeconfig/tokens) in `.nextkube/clusters.json`. | 32 characters | Falls back to `NEXTKUBE_AUTH_SECRET` or repo default |
+| **`PORTLIGHT_AUTH_SECRET`** | Signs & verifies HMAC-SHA256 (`HS256`) operator session cookies (`portlight_session`). | 32 characters | Hardcoded repo fallback string |
+| **`PORTLIGHT_ENCRYPTION_KEY`** | Master key for **AES-256-GCM** encryption of cluster credentials (kubeconfig/tokens) in `.portlight/clusters.json`. | 32 characters | Falls back to `PORTLIGHT_AUTH_SECRET` or repo default |
 
 ### Why They Are Critical on Docker
 
 1. **State Persistence Across Container Lifecycles & Restarts**:
-   - NextKube stores connected Kubernetes cluster credentials (raw kubeconfigs, Bearer tokens, CA certs) inside `.nextkube/clusters.json` on a persistent volume (`-v nextkube-vault:/app/.nextkube`).
+   - Portlight stores connected Kubernetes cluster credentials (raw kubeconfigs, Bearer tokens, CA certs) inside `.portlight/clusters.json` on a persistent volume (`-v portlight-vault:/app/.portlight`).
    - Every credential is encrypted with **AES-256-GCM**.
-   - If a container is recreated, restarted, or upgraded to a new image version, it **must be provided with the exact same `NEXTKUBE_ENCRYPTION_KEY`** to decrypt and connect to your attached clusters. If this key is missing or changes, the vault cannot decrypt your saved clusters (`Failed to decrypt cluster payload`).
+   - If a container is recreated, restarted, or upgraded to a new image version, it **must be provided with the exact same `PORTLIGHT_ENCRYPTION_KEY`** to decrypt and connect to your attached clusters. If this key is missing or changes, the vault cannot decrypt your saved clusters (`Failed to decrypt cluster payload`).
 
 2. **Preventing Exploitation of Public Open-Source Defaults**:
-   - In local development, NextKube falls back to built-in development keys.
-   - Because NextKube is open source, anyone on the network can see the repository's fallback strings. If you deploy a Docker container without overriding these variables:
+   - In local development, Portlight falls back to built-in development keys.
+   - Because Portlight is open source, anyone on the network can see the repository's fallback strings. If you deploy a Docker container without overriding these variables:
      - An attacker could forge a JWT session cookie with `role: "admin"` and gain full control of your clusters.
-     - An attacker with access to a backup or volume snapshot of `.nextkube/clusters.json` could decrypt all sensitive kubeconfigs and cluster tokens.
+     - An attacker with access to a backup or volume snapshot of `.portlight/clusters.json` could decrypt all sensitive kubeconfigs and cluster tokens.
 
 3. **Session Continuity Across Deployments**:
-   - A consistent `NEXTKUBE_AUTH_SECRET` prevents active operators from having their session cookies invalidated and getting unexpectedly logged out every time the container restarts or scales.
+   - A consistent `PORTLIGHT_AUTH_SECRET` prevents active operators from having their session cookies invalidated and getting unexpectedly logged out every time the container restarts or scales.
 
 ### Docker Compose Example
 
 ```yaml
 services:
-  nextkube:
-    image: ghcr.io/su-mangale/nextkube:latest
-    container_name: nextkube
+  portlight:
+    image: ghcr.io/su-mangale/portlight:latest
+    container_name: portlight
     restart: unless-stopped
     ports:
       - "3000:3000"
     volumes:
-      - nextkube-vault:/app/.nextkube
+      - portlight-vault:/app/.portlight
     environment:
       - PORT=3000
       - HOSTNAME=0.0.0.0
-      - NEXTKUBE_AUTH_SECRET=${NEXTKUBE_AUTH_SECRET}
-      - NEXTKUBE_ENCRYPTION_KEY=${NEXTKUBE_ENCRYPTION_KEY}
+      - PORTLIGHT_AUTH_SECRET=${PORTLIGHT_AUTH_SECRET}
+      - PORTLIGHT_ENCRYPTION_KEY=${PORTLIGHT_ENCRYPTION_KEY}
 
 volumes:
-  nextkube-vault:
+  portlight-vault:
     driver: local
 ```
 
@@ -84,7 +84,7 @@ volumes:
 
 ## 🚀 GitHub Actions Automated CI/CD Pipeline
 
-The repository includes a reusable GitHub Actions workflow configured in [.github/workflows/build-nextkube.yml](file:///Users/mangale/Downloads/github/NextKube/.github/workflows/build-nextkube.yml) and [.github/workflows/_reusable-build.yml](file:///Users/mangale/Downloads/github/NextKube/.github/workflows/_reusable-build.yml).
+The repository includes a reusable GitHub Actions workflow configured in [.github/workflows/build-portlight.yml](file:///Users/mangale/Downloads/github/Portlight/.github/workflows/build-portlight.yml) and [.github/workflows/_reusable-build.yml](file:///Users/mangale/Downloads/github/Portlight/.github/workflows/_reusable-build.yml).
 
 ### Workflow Triggers
 - **Pushes to `production`**: Automatically initiates quality checks, multi-platform Docker compilation, and pushes images to GitHub Container Registry (`ghcr.io`).
@@ -104,7 +104,7 @@ flowchart LR
     Test --> Buildx
     
     Buildx --> Tag["FluxCD Timestamp & SHA Tagging"]
-    Tag --> PushGHCR["Push to ghcr.io/<owner>/nextkube"]
+    Tag --> PushGHCR["Push to ghcr.io/<owner>/portlight"]
     PushGHCR --> FluxCD["FluxCD ImageUpdateAutomation"]
 ```
 
@@ -118,29 +118,29 @@ Every successful production build publishes image tags formatted for automated G
 
 ## ☸️ In-Cluster Kubernetes Deployment Manifest
 
-To deploy NextKube inside your Kubernetes cluster:
+To deploy Portlight inside your Kubernetes cluster:
 
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nextkube
-  namespace: nextkube-system
+  name: portlight
+  namespace: portlight-system
   labels:
-    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/name: portlight
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: nextkube
+      app.kubernetes.io/name: portlight
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: nextkube
+        app.kubernetes.io/name: portlight
     spec:
       containers:
-        - name: nextkube
-          image: ghcr.io/su-mangale/nextkube:latest
+        - name: portlight
+          image: ghcr.io/su-mangale/portlight:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -150,15 +150,15 @@ spec:
               value: "3000"
             - name: HOSTNAME
               value: "0.0.0.0"
-            - name: NEXTKUBE_AUTH_SECRET
+            - name: PORTLIGHT_AUTH_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: nextkube-secrets
+                  name: portlight-secrets
                   key: auth-secret
-            - name: NEXTKUBE_ENCRYPTION_KEY
+            - name: PORTLIGHT_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
-                  name: nextkube-secrets
+                  name: portlight-secrets
                   key: encryption-key
           resources:
             requests:
@@ -171,12 +171,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nextkube
-  namespace: nextkube-system
+  name: portlight
+  namespace: portlight-system
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/name: portlight
   ports:
     - name: http
       port: 80

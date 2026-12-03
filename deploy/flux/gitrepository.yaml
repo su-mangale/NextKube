@@ -1,16 +1,16 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: nextkube
-  namespace: nextkube-system
+  name: portlight
+  namespace: portlight-system
   labels:
-    app.kubernetes.io/name: nextkube
+    app.kubernetes.io/name: portlight
     app.kubernetes.io/component: gitops
 spec:
   interval: 1m
   url: https://github.com/su-mangale/NextKube.git
   ref:
     branch: production
-  # Required for ImageUpdateAutomation write-back commits (Secret nextkube-git-auth with username/password PAT):
+  # Required for ImageUpdateAutomation write-back commits (Secret portlight-git-auth with username/password PAT):
   secretRef:
-    name: nextkube-git-auth
+    name: portlight-git-auth

@@ -10,7 +10,7 @@ import {
   isKubeSecretRbacCooldown,
 } from './k8s-secret-vault';
 
-const STORE_DIR = path.join(process.cwd(), '.nextkube');
+const STORE_DIR = path.join(process.cwd(), '.portlight');
 const STORE_FILE = path.join(STORE_DIR, 'clusters.json');
 
 export interface EncryptedVaultPayload {
@@ -61,7 +61,7 @@ export interface SanitizedClusterInfo {
 }
 
 function getEncryptionKey(): Buffer {
-  if (!process.env.NEXTKUBE_ENCRYPTION_KEY && !process.env.NEXTKUBE_AUTH_SECRET) {
+  if (!process.env.PORTLIGHT_ENCRYPTION_KEY && !process.env.PORTLIGHT_AUTH_SECRET) {
     try {
       const envPath = path.join(process.cwd(), '.env.local');
       if (fs.existsSync(envPath)) {
@@ -85,9 +85,9 @@ function getEncryptionKey(): Buffer {
     }
   }
   const rawKey =
-    process.env.NEXTKUBE_ENCRYPTION_KEY ||
-    process.env.NEXTKUBE_AUTH_SECRET ||
-    'nextkube-default-cluster-vault-secret-key-32chars!';
+    process.env.PORTLIGHT_ENCRYPTION_KEY ||
+    process.env.PORTLIGHT_AUTH_SECRET ||
+    'portlight-default-cluster-vault-secret-key-32chars!';
   return crypto.createHash('sha256').update(rawKey).digest();
 }
 
@@ -108,8 +108,8 @@ function encryptPayload(payload: EncryptedVaultPayload): { ciphertext: string; i
 function decryptPayload(ciphertext: string, ivHex: string, tagHex: string): EncryptedVaultPayload | null {
   const keysToTry = [
     getEncryptionKey(),
-    crypto.createHash('sha256').update('nextkube-default-cluster-vault-secret-key-32chars!').digest(),
-    crypto.createHash('sha256').update('nextkube-super-secure-jwt-auth-secret-32chars!').digest(),
+    crypto.createHash('sha256').update('portlight-default-cluster-vault-secret-key-32chars!').digest(),
+    crypto.createHash('sha256').update('portlight-super-secure-jwt-auth-secret-32chars!').digest(),
   ];
 
   for (const key of keysToTry) {
@@ -141,20 +141,20 @@ function ensureStoreDir(): void {
 const CLUSTER_SYNC_INTERVAL_MS = 60_000;
 
 const globalForClusterVault = globalThis as typeof globalThis & {
-  __nextkubeClusterVaultCache?: {
+  __portlightClusterVaultCache?: {
     cachedClusters: StoredClusterRecord[] | null;
     lastClusterSync: number;
   };
 };
 
 function getVaultCache() {
-  if (!globalForClusterVault.__nextkubeClusterVaultCache) {
-    globalForClusterVault.__nextkubeClusterVaultCache = {
+  if (!globalForClusterVault.__portlightClusterVaultCache) {
+    globalForClusterVault.__portlightClusterVaultCache = {
       cachedClusters: null,
       lastClusterSync: 0,
     };
   }
-  return globalForClusterVault.__nextkubeClusterVaultCache;
+  return globalForClusterVault.__portlightClusterVaultCache;
 }
 
 async function syncClustersFromKubeSecret(): Promise<StoredClusterRecord[]> {
@@ -266,7 +266,7 @@ async function writeStoredClustersAsync(records: StoredClusterRecord[]): Promise
 function withConnectionTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`Connection timed out after ${Math.round(ms / 1000)}s while contacting ${label}. Verify cluster API reachability from the NextKube pod.`));
+      reject(new Error(`Connection timed out after ${Math.round(ms / 1000)}s while contacting ${label}. Verify cluster API reachability from the Portlight pod.`));
     }, ms);
     promise
       .then((res) => {
@@ -449,7 +449,7 @@ export async function saveClusterToVault(
       labels: payload.labels || {
         environment: payload.environment || 'production',
         importMethod: payload.method,
-        managedBy: 'nextkube',
+        managedBy: 'portlight',
       },
       encryptedData: ciphertext,
       iv,
@@ -468,7 +468,7 @@ export async function saveClusterToVault(
       return {
         success: false,
         error: vaultWrite.kubeRbacForbidden
-          ? `Cannot persist cluster: local vault disk write failed (${vaultWrite.diskError}) and Kubernetes Secret vault returned 403 Forbidden. Apply deploy/nextkube-rbac.yaml.`
+          ? `Cannot persist cluster: local vault disk write failed (${vaultWrite.diskError}) and Kubernetes Secret vault returned 403 Forbidden. Apply deploy/portlight-rbac.yaml.`
           : `Failed to persist cluster to vault storage: ${vaultWrite.kubeError || vaultWrite.diskError || 'unknown error'}`,
       };
     }
@@ -476,7 +476,7 @@ export async function saveClusterToVault(
     let warning: string | undefined;
     if (vaultWrite.kubeRbacForbidden) {
       warning =
-        'Cluster connected and stored in local pod cache, but Kubernetes Secret sync failed with 403 Forbidden (default ServiceAccount lacks secrets RBAC). Apply deploy/nextkube-rbac.yaml for multi-replica & pod-restart persistence.';
+        'Cluster connected and stored in local pod cache, but Kubernetes Secret sync failed with 403 Forbidden (default ServiceAccount lacks secrets RBAC). Apply deploy/portlight-rbac.yaml for multi-replica & pod-restart persistence.';
     } else if (!testResult.success && testResult.error) {
       warning = `Cluster saved in Degraded state: ${testResult.error}`;
     }

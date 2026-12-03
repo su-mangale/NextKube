@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
       ? body.provider
       : 'gemini';
 
-    console.info(`[NextKube][AI-API] POST /api/settings/ai/models user=${user.username} provider=${provider}`);
+    console.info(`[Portlight][AI-API] POST /api/settings/ai/models user=${user.username} provider=${provider}`);
 
     const result = await listProviderModels({
       provider,
@@ -31,14 +31,14 @@ export async function POST(req: NextRequest) {
 
     if (!result.success) {
       console.warn(
-        `[NextKube][AI-API] Model discovery failed user=${user.username} provider=${provider}: ${result.error}`
+        `[Portlight][AI-API] Model discovery failed user=${user.username} provider=${provider}: ${result.error}`
       );
     }
 
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err: any) {
     const message = err?.message || 'Failed to discover models.';
-    console.error(`[NextKube][AI-API] POST /api/settings/ai/models error user=${user.username}:`, message);
+    console.error(`[Portlight][AI-API] POST /api/settings/ai/models error user=${user.username}:`, message);
     return NextResponse.json(
       { success: false, models: [], error: message },
       { status: 400 }

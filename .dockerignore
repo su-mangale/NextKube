@@ -2,7 +2,7 @@ node_modules
 .next
 .git
 .github
-.nextkube
+.portlight
 *.log
 .env*
 !.env.example

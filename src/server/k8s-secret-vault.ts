@@ -1,7 +1,7 @@
 import * as k8s from '@kubernetes/client-node';
 import fs from 'fs';
 
-const SECRET_NAME = 'nextkube-vault';
+const SECRET_NAME = 'portlight-vault';
 const KUBE_TIMEOUT_MS = 5000;
 const RBAC_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes backoff after 403 Forbidden
 
@@ -15,12 +15,12 @@ interface VaultGlobalState {
 }
 
 const globalForVault = globalThis as typeof globalThis & {
-  __nextkubeSecretVaultState?: VaultGlobalState;
+  __portlightSecretVaultState?: VaultGlobalState;
 };
 
 function getState(): VaultGlobalState {
-  if (!globalForVault.__nextkubeSecretVaultState) {
-    globalForVault.__nextkubeSecretVaultState = {
+  if (!globalForVault.__portlightSecretVaultState) {
+    globalForVault.__portlightSecretVaultState = {
       cachedCoreApi: null,
       initChecked: false,
       rbacForbidden: false,
@@ -29,7 +29,7 @@ function getState(): VaultGlobalState {
       lastVaultError: undefined,
     };
   }
-  return globalForVault.__nextkubeSecretVaultState;
+  return globalForVault.__portlightSecretVaultState;
 }
 
 export interface KubeSecretWriteResult {
@@ -48,8 +48,8 @@ export interface KubeSecretVaultStatus {
 }
 
 function getVaultNamespace(): string {
-  if (process.env.NEXTKUBE_VAULT_NAMESPACE) {
-    return process.env.NEXTKUBE_VAULT_NAMESPACE;
+  if (process.env.PORTLIGHT_VAULT_NAMESPACE) {
+    return process.env.PORTLIGHT_VAULT_NAMESPACE;
   }
   try {
     const nsPath = '/var/run/secrets/kubernetes.io/serviceaccount/namespace';
@@ -117,7 +117,7 @@ function recordRbacForbidden(operation: string, ns: string): void {
     state.warnedRbac = true;
     console.warn(
       `[K8sSecretVault] RBAC 403 Forbidden during ${operation} on secret "${SECRET_NAME}" in namespace "${ns}". ` +
-        `Multi-replica Secret sync paused for 10m; using local vault storage. Apply deploy/nextkube-rbac.yaml to enable shared Secret persistence.`
+        `Multi-replica Secret sync paused for 10m; using local vault storage. Apply deploy/portlight-rbac.yaml to enable shared Secret persistence.`
     );
   }
 }
@@ -227,7 +227,7 @@ export async function writeKubeSecretKeyDetailed(key: string, value: string): Pr
               name: SECRET_NAME,
               namespace: ns,
               labels: {
-                'app.kubernetes.io/managed-by': 'nextkube',
+                'app.kubernetes.io/managed-by': 'portlight',
               },
             },
             type: 'Opaque',

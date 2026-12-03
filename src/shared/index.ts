@@ -1,4 +1,4 @@
-// Shared modules for NextKube
+// Shared modules for Portlight
 export * from './theme/theme';
 export { default as ThemeRegistry, useColorMode } from './theme/theme-registry';
 export * from './theme/ThemeScript';

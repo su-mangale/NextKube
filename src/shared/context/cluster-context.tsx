@@ -235,7 +235,7 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
       version: payload.version || 'v1.32.0',
       fleetId: 'default',
       labels: payload.labels || {
-        managedBy: 'nextkube',
+        managedBy: 'portlight',
         importMethod: payload.method,
       },
     };

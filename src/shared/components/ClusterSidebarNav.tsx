@@ -111,12 +111,12 @@ export function ClusterSidebarNav({
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('nextkube-sidebar-groups');
+        const saved = localStorage.getItem('portlight-sidebar-groups');
         if (saved) {
           const parsed = JSON.parse(saved);
           setExpandedGroups((prev) => ({ ...prev, ...parsed }));
         }
-        const savedCollapsed = localStorage.getItem('nextkube-sidebar-collapsed');
+        const savedCollapsed = localStorage.getItem('portlight-sidebar-collapsed');
         if (savedCollapsed === 'true') {
           setCollapsed(true);
         }
@@ -131,7 +131,7 @@ export function ClusterSidebarNav({
       const next = !prev;
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem('nextkube-sidebar-collapsed', String(next));
+          localStorage.setItem('portlight-sidebar-collapsed', String(next));
         } catch {
           // ignore storage error
         }
@@ -145,7 +145,7 @@ export function ClusterSidebarNav({
       const next = { ...prev, [groupId]: !prev[groupId] };
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem('nextkube-sidebar-groups', JSON.stringify(next));
+          localStorage.setItem('portlight-sidebar-groups', JSON.stringify(next));
         } catch {
           // ignore storage error
         }

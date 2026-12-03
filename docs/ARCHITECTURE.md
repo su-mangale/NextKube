@@ -1,6 +1,6 @@
-# NextKube Architecture & Core Mechanics
+# Portlight Architecture & Core Mechanics
 
-NextKube is engineered as a zero-friction, standalone Kubernetes cluster operations console. It merges server-rendered Next.js performance with persistent full-duplex WebSocket streaming for terminal and real-time workload telemetry.
+Portlight is engineered as a zero-friction, standalone Kubernetes cluster operations console. It merges server-rendered Next.js performance with persistent full-duplex WebSocket streaming for terminal and real-time workload telemetry.
 
 ---
 
@@ -8,19 +8,19 @@ NextKube is engineered as a zero-friction, standalone Kubernetes cluster operati
 
 ```mermaid
 flowchart TD
-    subgraph Client["Browser Client (NextKube UI)"]
+    subgraph Client["Browser Client (Portlight UI)"]
         UI["Next.js App Router (React 19 / MUI v9)"]
         ReactQuery["TanStack React Query Cache"]
         Xterm["Xterm.js Canvas Terminal"]
         Monaco["Manifest Editor (Syntax Highlighted)"]
     end
 
-    subgraph Server["NextKube Standalone Server (Node.js 24)"]
+    subgraph Server["Portlight Standalone Server (Node.js 24)"]
         Middleware["Session & Auth Proxy (JWT verify)"]
         API["REST & JSON-RPC Route Handlers"]
         TerminalWS["WebSocket Terminal Multiplexer (node-pty)"]
         K8sClient["@kubernetes/client-node Engine"]
-        Vault["AES-256-GCM Cluster Vault (.nextkube)"]
+        Vault["AES-256-GCM Cluster Vault (.portlight)"]
         Audit["Audit Logger & Event Stream"]
     end
 
@@ -49,13 +49,13 @@ flowchart TD
 ## 🧩 Architectural Pillars
 
 ### 1. Unified Next.js Standalone Engine
-NextKube produces an optimized standalone bundle using Next.js 16's standalone server output:
+Portlight produces an optimized standalone bundle using Next.js 16's standalone server output:
 - **No Heavy External Backends**: The server acts directly as an intelligent proxy to the Kubernetes API, eliminating intermediate middleware delays.
 - **Micro-Footprint**: Packaged into a minimal Node 24 Alpine image consuming under ~65MB RAM at idle.
 - **Fast Cold-Starts**: Turbopack-compiled static and dynamic routes render in under 1ms.
 
 ### 2. Bi-Directional WebSocket Terminal Multiplexer
-Live shell access is implemented directly in [src/server/terminal-ws.ts](file:///Users/mangale/Downloads/github/NextKube/src/server/terminal-ws.ts):
+Live shell access is implemented directly in [src/server/terminal-ws.ts](file:///Users/mangale/Downloads/github/Portlight/src/server/terminal-ws.ts):
 - Attaches directly to the Node HTTP server instance via the `ws` library.
 - Supports both **Ephemeral In-Cluster Pod Shells** (launching lightweight debugging containers directly in the cluster) and **Direct Pod Container Exec** using standard Kubernetes SPDY/WebSocket exec subprotocols.
 - Emulates pseudo-terminals (`pty`) with dynamic resize signals matching `xterm.js` viewport metrics.
@@ -79,7 +79,7 @@ Mutations such as replica scaling and rollout restarts use standard Kubernetes A
 sequenceDiagram
     autonumber
     actor Operator as Cluster Operator
-    participant UI as NextKube UI
+    participant UI as Portlight UI
     participant Middleware as Auth Middleware
     participant Route as Cluster API Route
     participant Client as K8s Client Node

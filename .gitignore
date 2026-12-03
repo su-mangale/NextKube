@@ -30,6 +30,7 @@ yarn-error.log*
 
 # NextKube local storage & secrets
 .nextkube/
+.portlight/
 .htpasswd
 
 # vercel

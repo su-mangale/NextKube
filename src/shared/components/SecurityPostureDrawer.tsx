@@ -151,7 +151,7 @@ export default function SecurityPostureDrawer({
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `NextKube-Security-CIS-${clusterId}-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `Portlight-Security-CIS-${clusterId}-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

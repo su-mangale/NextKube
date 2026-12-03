@@ -218,11 +218,11 @@ export default function ClusterDetailPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('nextkube-sidebar-visible');
+        const saved = localStorage.getItem('portlight-sidebar-visible');
         if (saved !== null) {
           setSidebarVisible(JSON.parse(saved));
         }
-        const savedDensity = localStorage.getItem('nextkube-table-density');
+        const savedDensity = localStorage.getItem('portlight-table-density');
         if (savedDensity === 'compact' || savedDensity === 'comfortable') {
           setTableDensity(savedDensity);
         }
@@ -236,7 +236,7 @@ export default function ClusterDetailPage() {
     setTableDensity(density);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('nextkube-table-density', density);
+        localStorage.setItem('portlight-table-density', density);
       } catch {
         // ignore
       }
@@ -248,7 +248,7 @@ export default function ClusterDetailPage() {
       const next = !prev;
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem('nextkube-sidebar-visible', JSON.stringify(next));
+          localStorage.setItem('portlight-sidebar-visible', JSON.stringify(next));
         } catch {
           // ignore
         }
@@ -838,9 +838,9 @@ spec:
       if (toggleDockSc && matchesShortcut(e, toggleDockSc)) {
         e.preventDefault();
         if (typeof window !== 'undefined') {
-          const current = localStorage.getItem('nextkube-dock-visible') !== 'false';
-          localStorage.setItem('nextkube-dock-visible', current ? 'false' : 'true');
-          window.dispatchEvent(new Event('nextkube-dock-visibility-change'));
+          const current = localStorage.getItem('portlight-dock-visible') !== 'false';
+          localStorage.setItem('portlight-dock-visible', current ? 'false' : 'true');
+          window.dispatchEvent(new Event('portlight-dock-visibility-change'));
         }
         return;
       }
@@ -2245,7 +2245,7 @@ spec:
 
   const handleDisconnectCluster = async () => {
     if (!clusterMeta?.id) return;
-    const ok = window.confirm(`Disconnect cluster "${clusterMeta.name}" from NextKube?`);
+    const ok = window.confirm(`Disconnect cluster "${clusterMeta.name}" from Portlight?`);
     if (!ok) return;
 
     try {
@@ -2677,7 +2677,7 @@ spec:
           <Box
             component="img"
             src="/icon.svg"
-            alt="NextKube"
+            alt="Portlight"
             sx={{ width: 22, height: 22, borderRadius: 0.75, flexShrink: 0, display: { xs: 'none', sm: 'block' } }}
           />
 
@@ -2734,7 +2734,7 @@ spec:
             </Box>
           </Tooltip>
 
-          <Tooltip title="Disconnect cluster from NextKube">
+          <Tooltip title="Disconnect cluster from Portlight">
             <IconButton
               aria-label="Disconnect cluster"
               onClick={handleDisconnectCluster}
@@ -3461,7 +3461,7 @@ spec:
                   flex: 1,
                   minWidth: 0,
                   overflowY: 'auto',
-                  animation: 'nextkubeFadeSlideUp 180ms var(--ease-out)',
+                  animation: 'portlightFadeSlideUp 180ms var(--ease-out)',
                   '@media (hover: hover) and (pointer: fine)': {
                     '& tbody tr td:last-child .MuiIconButton-root, & tbody tr td:last-child .MuiButton-root': {
                       opacity: 0.42,
@@ -5149,7 +5149,7 @@ spec:
             <ListItemIcon>
               <AutoAwesomeIcon fontSize="small" sx={{ color: 'secondary.main' }} />
             </ListItemIcon>
-            <ListItemText primary="Ask NextKube AI" secondary="RCA chat & validated fixes" />
+            <ListItemText primary="Ask Portlight AI" secondary="RCA chat & validated fixes" />
           </MenuItem>
         )}
 
@@ -6295,7 +6295,7 @@ spec:
         }}
       />
 
-      {/* Interactive NextKube AI SRE Chat & Validated Remediation Window */}
+      {/* Interactive Portlight AI SRE Chat & Validated Remediation Window */}
       {diagnosticTarget && (
         <PodDiagnosticDialog
           open={Boolean(diagnosticTarget)}

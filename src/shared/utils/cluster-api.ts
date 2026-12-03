@@ -19,7 +19,7 @@ async function postJsonWithTimeout<T>(url: string, body: unknown, timeoutMs = CL
   } catch (err: any) {
     if (err?.name === 'AbortError') {
       throw new Error(
-        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Verify the cluster API server is reachable from NextKube.`
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Verify the cluster API server is reachable from Portlight.`
       );
     }
     throw err;

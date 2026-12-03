@@ -17,14 +17,14 @@ interface PortForwardInternal {
 
 // Global registry persisting across hot reloads in development
 const globalRegistry = globalThis as unknown as {
-  __nextkube_port_forwards?: Map<string, PortForwardInternal>;
+  __portlight_port_forwards?: Map<string, PortForwardInternal>;
 };
 
-if (!globalRegistry.__nextkube_port_forwards) {
-  globalRegistry.__nextkube_port_forwards = new Map<string, PortForwardInternal>();
+if (!globalRegistry.__portlight_port_forwards) {
+  globalRegistry.__portlight_port_forwards = new Map<string, PortForwardInternal>();
 }
 
-const sessionsMap = globalRegistry.__nextkube_port_forwards;
+const sessionsMap = globalRegistry.__portlight_port_forwards;
 
 /**
  * Checks whether a specific TCP port is free on 0.0.0.0

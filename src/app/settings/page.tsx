@@ -1044,7 +1044,7 @@ export default function SettingsPage() {
         <DialogContent sx={{ pt: 1 }}>
           <DialogContentText sx={{ fontSize: '0.86rem', color: 'text.primary' }}>
             Are you sure you want to permanently delete user account <strong>{deleteTargetUser?.username}</strong>?
-            This account will immediately lose access to NextKube.
+            This account will immediately lose access to Portlight.
           </DialogContentText>
           {deleteError && (
             <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>

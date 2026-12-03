@@ -1295,7 +1295,7 @@ async function ensureNamespace(
           metadata: {
             name: namespace,
             labels: {
-              'app.kubernetes.io/managed-by': 'nextkube-gitops',
+              'app.kubernetes.io/managed-by': 'portlight-gitops',
             },
           },
         },
@@ -1326,7 +1326,7 @@ async function upsertGitAuthSecret(
       name: secretName,
       namespace,
       labels: {
-        'app.kubernetes.io/managed-by': 'nextkube-gitops',
+        'app.kubernetes.io/managed-by': 'portlight-gitops',
       },
     },
     stringData: {
@@ -1381,7 +1381,7 @@ async function upsertFluxCustomResource(
               name,
               namespace,
               labels: {
-                'app.kubernetes.io/managed-by': 'nextkube-gitops',
+                'app.kubernetes.io/managed-by': 'portlight-gitops',
                 'app.kubernetes.io/name': name,
               },
             },

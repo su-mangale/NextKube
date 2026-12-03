@@ -20,7 +20,7 @@ import {
 } from './k8s-client';
 import { readKubeSecretKey, writeKubeSecretKey } from './k8s-secret-vault';
 
-const VAULT_DIR = path.join(process.cwd(), '.nextkube');
+const VAULT_DIR = path.join(process.cwd(), '.portlight');
 const LOCAL_AI_CONFIG_PATH = path.join(VAULT_DIR, 'ai-config.json');
 const KUBE_SECRET_KEY = 'ai-config.json';
 const LLM_TIMEOUT_MS = 60000;
@@ -37,7 +37,7 @@ function logAi(
       return v !== undefined && !lower.includes('key') && !lower.includes('token') && !lower.includes('secret');
     })
   );
-  const line = `[NextKube][AI] ${new Date().toISOString()} ${event} ${JSON.stringify(safeMeta)}`;
+  const line = `[Portlight][AI] ${new Date().toISOString()} ${event} ${JSON.stringify(safeMeta)}`;
   if (level === 'error') console.error(line);
   else if (level === 'warn') console.warn(line);
   else console.info(line);
@@ -63,7 +63,7 @@ function getSafeHost(urlStr: string): string {
 }
 
 const READ_ONLY_NOTICE =
-  'Strictly Read-Only Mode: NextKube AI inspects live cluster state, events, and logs only. It cannot edit, apply, restart, scale, or exec into cluster resources.';
+  'Strictly Read-Only Mode: Portlight AI inspects live cluster state, events, and logs only. It cannot edit, apply, restart, scale, or exec into cluster resources.';
 
 interface StoredAiConfig {
   enabled: boolean;
@@ -103,23 +103,23 @@ const DEFAULT_MODELS: Record<AiProviderType, string> = {
 };
 
 function getEncryptionSecret(): string {
-  if (process.env.NEXTKUBE_ENCRYPTION_KEY) return process.env.NEXTKUBE_ENCRYPTION_KEY;
-  if (process.env.NEXTKUBE_AUTH_SECRET) return process.env.NEXTKUBE_AUTH_SECRET;
+  if (process.env.PORTLIGHT_ENCRYPTION_KEY) return process.env.PORTLIGHT_ENCRYPTION_KEY;
+  if (process.env.PORTLIGHT_AUTH_SECRET) return process.env.PORTLIGHT_AUTH_SECRET;
   try {
     const envPath = path.join(process.cwd(), '.env.local');
     if (fs.existsSync(envPath)) {
       const content = fs.readFileSync(envPath, 'utf-8');
-      const match = content.match(/^NEXTKUBE_AUTH_SECRET=(.+)$/m);
+      const match = content.match(/^PORTLIGHT_AUTH_SECRET=(.+)$/m);
       if (match?.[1]) return match[1].trim();
     }
   } catch {
     // Non-fatal
   }
-  return 'nextkube-default-cluster-vault-secret-key-32chars!';
+  return 'portlight-default-cluster-vault-secret-key-32chars!';
 }
 
 function getDerivedKey(): Buffer {
-  return crypto.scryptSync(getEncryptionSecret(), 'nextkube-ai-vault-salt-v1', 32);
+  return crypto.scryptSync(getEncryptionSecret(), 'portlight-ai-vault-salt-v1', 32);
 }
 
 function encryptApiKey(plainText: string): string {
@@ -344,7 +344,7 @@ function normalizeRemediations(
   return items;
 }
 
-const SRE_RCA_SYSTEM_PROMPT = `You are NextKube AI, an expert Kubernetes SRE Copilot integrated directly inside the NextKube dashboard.
+const SRE_RCA_SYSTEM_PROMPT = `You are Portlight AI, an expert Kubernetes SRE Copilot integrated directly inside the Portlight dashboard.
 YOUR ROLE:
 - Analyze the provided live Kubernetes telemetry (container specs, exit reasons, current + previous logs, events, rollout revisions, and GitOps labels) and produce a sharp Root-Cause Analysis plus 1 to 3 concrete, ranked remediations ready for operator validation before execution.
 - Always target the owning controller (Deployment/StatefulSet/DaemonSet) for spec/image/resource fixes instead of patching an ephemeral Pod directly.
@@ -1864,12 +1864,12 @@ export async function diagnoseGenericResourceWithAi(
   return report;
 }
 
-const SRE_CHAT_SYSTEM_PROMPT = `You are NextKube AI, a ChatGPT/Gemini-style Kubernetes SRE Copilot helping an operator troubleshoot live cluster issues and choose the best remediation.
+const SRE_CHAT_SYSTEM_PROMPT = `You are Portlight AI, a ChatGPT/Gemini-style Kubernetes SRE Copilot helping an operator troubleshoot live cluster issues and choose the best remediation.
 GUIDELINES:
 - Respond naturally, clearly, and concisely in Markdown (headings, bullets, trade-offs, and inline/fenced code blocks).
 - Whenever you propose one or more concrete cluster changes (such as patching image/resources/probes, scaling, rolling back, restarting, deleting a stuck pod, or reconciling Flux), append a fenced block at the VERY END of your reply with language \`\`\`remediation-json containing a JSON array of 1-3 options matching:
 [{"id":"alt-1","title":"Short label","description":"Why this works","risk":"low"|"medium"|"high","actionType":"patch-yaml"|"rollout-restart"|"rollback-revision"|"scale-replicas"|"delete-pod"|"reconcile-flux","target":{"kind":"Deployment","name":"...","namespace":"..."},"patchYaml":"...","replicas":2,"revision":1,"commandPreview":"kubectl ..."}]
-- Never claim you have already applied any change; NextKube will validate (dry-run + diff + user confirmation) any option the operator clicks.`;
+- Never claim you have already applied any change; Portlight will validate (dry-run + diff + user confirmation) any option the operator clicks.`;
 
 function extractChatRemediations(
   rawReply: string,

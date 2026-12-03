@@ -17,7 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NextKube - Kubernetes Operations Console",
+  title: "Portlight - Kubernetes Operations Console",
   description: "High-performance standalone Kubernetes cluster management & operations dashboard",
 };
 

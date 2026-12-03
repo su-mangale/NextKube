@@ -1,6 +1,6 @@
-# Getting Started with NextKube
+# Getting Started with Portlight
 
-Follow this guide to get NextKube up and running locally or against an existing Kubernetes cluster.
+Follow this guide to get Portlight up and running locally or against an existing Kubernetes cluster.
 
 ---
 
@@ -19,8 +19,8 @@ Follow this guide to get NextKube up and running locally or against an existing 
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/su-mangale/NextKube.git
-cd NextKube
+git clone https://github.com/su-mangale/Portlight.git
+cd Portlight
 npm install
 ```
 
@@ -34,14 +34,14 @@ cp .env.example .env.local
 
 Example `.env.local`:
 ```env
-# Port on which NextKube serves traffic
+# Port on which Portlight serves traffic
 PORT=3000
 
-# NextKube JWT Session Signing Secret (at least 32 characters)
-NEXTKUBE_AUTH_SECRET="nextkube-super-secure-jwt-auth-secret-32chars!"
+# Portlight JWT Session Signing Secret (at least 32 characters)
+PORTLIGHT_AUTH_SECRET="portlight-super-secure-jwt-auth-secret-32chars!"
 
-# NextKube Cluster Vault AES-256-GCM Master Key (at least 32 characters)
-NEXTKUBE_ENCRYPTION_KEY="nextkube-default-cluster-vault-secret-key-32chars!"
+# Portlight Cluster Vault AES-256-GCM Master Key (at least 32 characters)
+PORTLIGHT_ENCRYPTION_KEY="portlight-default-cluster-vault-secret-key-32chars!"
 
 # Optional backend proxy URL (defaults to standalone server if omitted)
 NEXT_PUBLIC_BACKEND_URL="http://localhost:3000"
@@ -50,8 +50,8 @@ BACKEND_URL="http://localhost:3000"
 
 > [!TIP]
 > **Key Security Notes**:
-> - **`NEXTKUBE_AUTH_SECRET`**: Signs and verifies operator session JWT cookies (`nextkube_session`). In production and Docker, always generate a random 32-character key to prevent session forgery.
-> - **`NEXTKUBE_ENCRYPTION_KEY`**: Master key for AES-256-GCM encryption of cluster credentials stored in `.nextkube/clusters.json`. For Docker deployments with volume mounts, keep this key stable across container updates so existing cluster credentials can be decrypted.
+> - **`PORTLIGHT_AUTH_SECRET`**: Signs and verifies operator session JWT cookies (`portlight_session`). In production and Docker, always generate a random 32-character key to prevent session forgery.
+> - **`PORTLIGHT_ENCRYPTION_KEY`**: Master key for AES-256-GCM encryption of cluster credentials stored in `.portlight/clusters.json`. For Docker deployments with volume mounts, keep this key stable across container updates so existing cluster credentials can be decrypted.
 
 ### 3. Run Development Server
 
@@ -61,20 +61,20 @@ npm run dev
 
 Visit [http://localhost:3000](http://localhost:3000) and log in with the default admin account:
 - **Username**: `admin`
-- **Default Password**: (as configured in `.nextkube/users.json` or created on first startup)
+- **Default Password**: (as configured in `.portlight/users.json` or created on first startup)
 
 ---
 
 ## ☸️ Connecting a Kubernetes Cluster
 
 ### Option A: Automatic Local Detection
-If you are running **Kind** or **Minikube** on your local machine with `~/.kube/config` populated, NextKube will detect your local clusters and display them automatically on the clusters dashboard.
+If you are running **Kind** or **Minikube** on your local machine with `~/.kube/config` populated, Portlight will detect your local clusters and display them automatically on the clusters dashboard.
 
 ### Option B: Uploading Kubeconfig
 1. Open the **Clusters** dashboard.
 2. Click **Connect Cluster**.
 3. Paste or upload your `kubeconfig` YAML file.
-4. NextKube automatically encrypts the kubeconfig with **AES-256-GCM** and stores it in `.nextkube/clusters.json`.
+4. Portlight automatically encrypts the kubeconfig with **AES-256-GCM** and stores it in `.portlight/clusters.json`.
 
 ---
 

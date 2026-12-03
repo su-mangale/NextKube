@@ -1,6 +1,6 @@
-# NextKube Features & Operations Guide
+# Portlight Features & Operations Guide
 
-NextKube equips operators and platform teams with a modern dashboard that replaces confusing CLI incantations with intuitive, visual cluster management.
+Portlight equips operators and platform teams with a modern dashboard that replaces confusing CLI incantations with intuitive, visual cluster management.
 
 ---
 
@@ -50,7 +50,7 @@ NextKube equips operators and platform teams with a modern dashboard that replac
 
 ### 5. KubeConsole — Persistent In-Cluster Shell
 ![KubeConsole](images/10-kubeconsole.png)
-- **Instant Cluster CLI**: Persistent in-cluster pod architecture (`nextkube-shell`) for sub-second terminal connections without provisioning delays.
+- **Instant Cluster CLI**: Persistent in-cluster pod architecture (`portlight-shell`) for sub-second terminal connections without provisioning delays.
 - **Background Session Preservation**: Minimize the window to keep the shell session, terminal buffer, and running commands alive in the background.
 - **Fast Action Toolbar**: Pre-configured query buttons for instant access to `Pods`, `Nodes`, `Deployments`, `Services`, and `Events`.
 - **Pre-loaded Tooling**: Comes equipped with `kubectl`, `alias k=kubectl`, and tab auto-completion out of the box.

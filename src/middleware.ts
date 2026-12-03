@@ -39,7 +39,7 @@ export async function middleware(req: NextRequest) {
 
   // 4. Public auth API routes
   if (PUBLIC_API_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
-    console.info(`[NextKube][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user?.username || 'anonymous'}`);
+    console.info(`[Portlight][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user?.username || 'anonymous'}`);
     return NextResponse.next();
   }
 
@@ -48,7 +48,7 @@ export async function middleware(req: NextRequest) {
     // For API calls, return 401 Unauthorized JSON
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
-        { error: 'Unauthorized. Please sign in to NextKube.' },
+        { error: 'Unauthorized. Please sign in to Portlight.' },
         { status: 401 }
       );
     }
@@ -65,7 +65,7 @@ export async function middleware(req: NextRequest) {
     (req.method !== 'GET' || pathname.startsWith('/api/settings/') || pathname.includes('/diagnose'))
   ) {
     console.info(
-      `[NextKube][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user.username} role=${user.role}`
+      `[Portlight][API] ${new Date().toISOString()} ${req.method} ${pathname} user=${user.username} role=${user.role}`
     );
   }
 

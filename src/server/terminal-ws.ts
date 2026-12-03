@@ -24,11 +24,11 @@ function parseCookies(header?: string): Record<string, string> {
 }
 
 export function attachTerminalWebSocket(server: http.Server): void {
-  if (isAttached || (server as any).__nextkubeTerminalWsAttached) {
+  if (isAttached || (server as any).__portlightTerminalWsAttached) {
     return;
   }
   isAttached = true;
-  (server as any).__nextkubeTerminalWsAttached = true;
+  (server as any).__portlightTerminalWsAttached = true;
 
   const wss = new WebSocketServer({ noServer: true });
   _wssInstance = wss;
@@ -391,12 +391,12 @@ async function handleClusterShellSession(clientWs: WebSocket, clusterId: string)
   const coreV1 = kc.makeApiClient(k8s.CoreV1Api);
   const rbacV1 = kc.makeApiClient(k8s.RbacAuthorizationV1Api);
 
-  const podName = 'nextkube-shell';
+  const podName = 'portlight-shell';
   const namespace = 'default';
-  const saName = 'nextkube-shell-sa';
-  const roleBindingName = 'nextkube-shell-admin';
+  const saName = 'portlight-shell-sa';
+  const roleBindingName = 'portlight-shell-admin';
 
-  clientWs.send(`\r\n\x1b[1;36m[NextKube]\x1b[0m Connecting to persistent in-cluster KubeConsole...\r\n`);
+  clientWs.send(`\r\n\x1b[1;36m[Portlight]\x1b[0m Connecting to persistent in-cluster KubeConsole...\r\n`);
   clientWs.send(`\x1b[90mCluster: ${clusterId} | Namespace: ${namespace} | Pod: ${podName}\x1b[0m\r\n\r\n`);
 
   // 1. Ensure ServiceAccount & ClusterRoleBinding
@@ -442,7 +442,7 @@ async function handleClusterShellSession(clientWs: WebSocket, clusterId: string)
 
   if (!podExistsAndRunning) {
     clientWs.send(`\x1b[33m⏳ Provisioning persistent KubeConsole pod "${podName}"...\x1b[0m\r\n`);
-    const shellImage = process.env.NEXTKUBE_SHELL_IMAGE || 'bitnami/kubectl:latest';
+    const shellImage = process.env.PORTLIGHT_SHELL_IMAGE || 'bitnami/kubectl:latest';
 
     try {
       await coreV1.createNamespacedPod({
@@ -452,8 +452,8 @@ async function handleClusterShellSession(clientWs: WebSocket, clusterId: string)
             name: podName,
             namespace,
             labels: {
-              app: 'nextkube-shell',
-              'nextkube.io/persistent': 'true',
+              app: 'portlight-shell',
+              'portlight.io/persistent': 'true',
             },
           },
           spec: {
@@ -560,7 +560,7 @@ async function handleClusterShellSession(clientWs: WebSocket, clusterId: string)
         const parsed = JSON.parse(str);
         if (parsed.terminatePod) {
           coreV1.deleteNamespacedPod({ name: podName, namespace, gracePeriodSeconds: 0 }).catch(() => {});
-          clientWs.send('\r\n\x1b[33m[NextKube] Shell pod terminated.\x1b[0m\r\n');
+          clientWs.send('\r\n\x1b[33m[Portlight] Shell pod terminated.\x1b[0m\r\n');
           clientWs.close();
           return;
         }
@@ -649,7 +649,7 @@ if command -v kubectl >/dev/null 2>&1; then
   complete -o default -F __start_kubectl kubectl 2>/dev/null || true
 fi
 
-export PS1="\\[\\033[1;36m\\]nextkube\\[\\033[0m\\] [\\[\\033[1;32m\\]${clusterId}\\[\\033[0m\\]] \\[\\033[1;34m\\]\\w\\[\\033[0m\\] # "
+export PS1="\\[\\033[1;36m\\]portlight\\[\\033[0m\\] [\\[\\033[1;32m\\]${clusterId}\\[\\033[0m\\]] \\[\\033[1;34m\\]\\w\\[\\033[0m\\] # "
 EOF
 cd /root;
 echo -e "\\033[1;36m========================================================================\\033[0m";
@@ -663,7 +663,7 @@ echo "";
 if [ -x /bin/bash ]; then
   exec /bin/bash --rcfile /root/.bashrc -i;
 else
-  export PS1="nextkube [${clusterId}] \\w # ";
+  export PS1="portlight [${clusterId}] \\w # ";
   alias k=kubectl;
   exec /bin/sh -i;
 fi`,

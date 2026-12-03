@@ -1,4 +1,4 @@
-# Multi-stage production build for NextKube
+# Multi-stage production build for Portlight
 FROM node:24-alpine AS base
 
 # Install dependencies only when needed
@@ -28,7 +28,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
-RUN mkdir -p public .nextkube && chown -R nextjs:nodejs /app
+RUN mkdir -p public .portlight && chown -R nextjs:nodejs /app
 
 # Copy standalone build
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public

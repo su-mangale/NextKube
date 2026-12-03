@@ -229,18 +229,18 @@ export function ActionDock({
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('nextkube-dock-visible');
+      const saved = localStorage.getItem('portlight-dock-visible');
       setIsDockVisible(saved !== 'false');
 
       const handleVisibilityChange = () => {
-        const val = localStorage.getItem('nextkube-dock-visible');
+        const val = localStorage.getItem('portlight-dock-visible');
         setIsDockVisible(val !== 'false');
       };
 
-      window.addEventListener('nextkube-dock-visibility-change', handleVisibilityChange);
+      window.addEventListener('portlight-dock-visibility-change', handleVisibilityChange);
       window.addEventListener('storage', handleVisibilityChange);
       return () => {
-        window.removeEventListener('nextkube-dock-visibility-change', handleVisibilityChange);
+        window.removeEventListener('portlight-dock-visibility-change', handleVisibilityChange);
         window.removeEventListener('storage', handleVisibilityChange);
       };
     }
@@ -249,16 +249,16 @@ export function ActionDock({
   const handleHideDock = () => {
     setIsDockVisible(false);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('nextkube-dock-visible', 'false');
-      window.dispatchEvent(new Event('nextkube-dock-visibility-change'));
+      localStorage.setItem('portlight-dock-visible', 'false');
+      window.dispatchEvent(new Event('portlight-dock-visibility-change'));
     }
   };
 
   const handleShowDock = () => {
     setIsDockVisible(true);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('nextkube-dock-visible', 'true');
-      window.dispatchEvent(new Event('nextkube-dock-visibility-change'));
+      localStorage.setItem('portlight-dock-visible', 'true');
+      window.dispatchEvent(new Event('portlight-dock-visibility-change'));
     }
   };
 
@@ -484,7 +484,7 @@ export function ActionDock({
 
         <DockRailButton
           title="Sign Out"
-          ariaLabel="Sign Out of NextKube"
+          ariaLabel="Sign Out of Portlight"
           onClick={onLogout}
           icon={<LogoutRoundedIcon sx={{ fontSize: 17 }} />}
           destructive

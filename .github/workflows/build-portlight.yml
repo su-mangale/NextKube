@@ -1,4 +1,4 @@
-name: Build NextKube App
+name: Build Portlight App
 
 on:
   push:
@@ -15,7 +15,7 @@ on:
       - 'tsconfig.json'
       - 'Dockerfile'
       - '.dockerignore'
-      - '.github/workflows/build-nextkube.yml'
+      - '.github/workflows/build-portlight.yml'
       - '.github/workflows/_reusable-build.yml'
       - '!**/*.md'
       - '!docs/**'
@@ -34,7 +34,7 @@ on:
       - 'tsconfig.json'
       - 'Dockerfile'
       - '.dockerignore'
-      - '.github/workflows/build-nextkube.yml'
+      - '.github/workflows/build-portlight.yml'
       - '.github/workflows/_reusable-build.yml'
       - '!**/*.md'
       - '!docs/**'
@@ -47,9 +47,9 @@ jobs:
   build-and-push:
     uses: ./.github/workflows/_reusable-build.yml
     with:
-      app_name: nextkube
+      app_name: portlight
       dockerfile_path: Dockerfile
-      image_name: nextkube
+      image_name: portlight
       platforms: "linux/amd64"
       runner: "ubuntu-latest"
     secrets: inherit

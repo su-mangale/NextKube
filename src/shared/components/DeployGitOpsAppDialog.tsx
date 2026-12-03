@@ -636,7 +636,7 @@ export const DeployGitOpsAppDialog: React.FC<DeployGitOpsAppDialogProps> = ({
               label="Existing Kubernetes Secret Name *"
               size="small"
               fullWidth
-              placeholder={`e.g. ${sanitizedName || 'nextkube'}-git-auth (must exist in ${sanitizedFluxNs})`}
+              placeholder={`e.g. ${sanitizedName || 'portlight'}-git-auth (must exist in ${sanitizedFluxNs})`}
               value={existingSecretName}
               onChange={(e) => setExistingSecretName(e.target.value)}
             />

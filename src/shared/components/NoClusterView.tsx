@@ -154,7 +154,7 @@ export function NoClusterView() {
     try {
       const { ok, data } = await connectClusterRequest(payload);
       if (!ok || !data.success) {
-        setErrorMessage(data.error || 'Failed to save cluster to NextKube vault.');
+        setErrorMessage(data.error || 'Failed to save cluster to Portlight vault.');
         return;
       }
 
@@ -212,9 +212,9 @@ export function NoClusterView() {
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Box component="img" src="/icon.svg" alt="NextKube" sx={{ width: 24, height: 24, borderRadius: 0.75 }} />
+          <Box component="img" src="/icon.svg" alt="Portlight" sx={{ width: 24, height: 24, borderRadius: 0.75 }} />
           <Typography sx={{ fontWeight: 600, fontSize: '0.9rem', letterSpacing: '-0.02em', color: 'text.primary' }}>
-            NextKube
+            Portlight
           </Typography>
           <StatusBadge label="No cluster connected" tone="warning" />
         </Box>
@@ -230,9 +230,9 @@ export function NoClusterView() {
             Settings
           </Button>
 
-          <Tooltip title="Sign out of NextKube">
+          <Tooltip title="Sign out of Portlight">
             <IconButton
-              aria-label="Sign out of NextKube"
+              aria-label="Sign out of Portlight"
               onClick={() => logout()}
               size="small"
               sx={{

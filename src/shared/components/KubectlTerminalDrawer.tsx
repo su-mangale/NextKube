@@ -240,11 +240,11 @@ export function KubectlTerminalDrawer({
 
       ws.onmessage = (event) => {
         const text = event.data as string;
-        const podMatch = text.match(/nextkube-shell-[a-zA-Z0-9_-]+/);
+        const podMatch = text.match(/portlight-shell-[a-zA-Z0-9_-]+/);
         if (podMatch && !podName) {
           setPodName(podMatch[0]);
         }
-        if (text.includes('nextkube') && (text.includes('$') || text.includes('#'))) {
+        if (text.includes('portlight') && (text.includes('$') || text.includes('#'))) {
           setConnectionStatus('connected');
         } else if (text.includes('[OK]') || text.includes('Running')) {
           setConnectionStatus('connected');
