@@ -23,93 +23,74 @@
 
 ## 📸 Visual Showcase
 
-### 1. Cluster Observability & Workload Matrix Dashboard
-Real-time visibility into CPU and Memory capacity allocation, node fleet readiness, workload health breakdown across Deployments, DaemonSets, StatefulSets, Services, and live warning event streams:
+### 1. Secure Operator Authentication Portal
+Enterprise login protected by signed JWT session tokens with quick feature overview cards:
+![Login Screen](docs/images/07-login-screen.png)
+
+### 2. Cluster Observability & Workload Matrix Dashboard
+Real-time visibility into CPU and Memory capacity allocation, node fleet readiness, node capacity heatmap, needs-attention triage queue, cluster health anomaly detection, and collapsible mini-rail sidebar with live resource counts & quick nav filter:
 ![Cluster Overview](docs/images/01-cluster-overview.png)
 
-### 2. Workload Management & Direct Row Actions
-Seamless pod inspection with inline action buttons for live logs, interactive terminal exec, and pod lifecycle restarts:
+### 3. Workload Management, Cozy/Compact Density & Hover-Reveal Actions
+Seamless pod inspection with quick status filters (`All`, `Running`, `Issues`), Cozy/Compact table density toggle, and hover-reveal row actions for live logs, interactive terminal exec, AI diagnosis, and pod lifecycle restarts:
 ![Pods Management](docs/images/02-pods-management.png)
 
-### 3. Real-Time Pod & Workload Logs Streaming
+### 4. Real-Time Pod & Workload Logs Streaming
 Multi-container log streaming with historical timeframe filters, local browser vs. UTC timezone toggles, live regex search, and instant clipboard export:
 ![Pod Logs](docs/images/08-pod-logs.png)
 
-### 4. Interactive In-Pod Container Terminal (Exec Shell)
-Direct WebSocket terminal execution into any container with multi-session tabs, full-screen mode, and responsive cursor resizing:
-![Pod Exec](docs/images/09-pod-exec.png)
+### 5. Deployments & Workload Scaling
+Inspect replica readiness across your clusters with atomic replica scaling, image updates, and rolling update controls:
+![Deployments Management](docs/images/03-deployments-scale.png)
 
-### 5. KubeConsole — Persistent In-Cluster Terminal
+### 6. Multi-Document In-Browser YAML Manifest IDE
+Paste, edit, validate, and apply single or multi-document (`---`) Kubernetes YAML and JSON manifests across all resource kinds via Server-Side Apply:
+![YAML Manifest Editor](docs/images/05-yaml-manifest-editor.png)
+
+### 7. KubeConsole — Persistent In-Cluster Terminal
 Dedicated, persistent in-cluster `kubectl` terminal with background session preservation (minimize & restore), tab auto-completion, quick resource query presets (`Pods`, `Nodes`, `Deployments`, `Services`, `Events`), and instant connection:
 ![KubeConsole](docs/images/10-kubeconsole.png)
 
-### 6. Deployments & Workload Scaling
-Inspect replica readiness across your clusters with atomic replica scaling and rolling update controls:
-![Deployments Management](docs/images/03-deployments-scale.png)
+### 8. Interactive Visual Topology & Dependency Graph ("Kubernetes Mind Map")
+End-to-end visual dependency and live traffic map connecting Ingresses $\to$ Services $\to$ Workloads $\to$ Pods $\to$ Nodes & Storage:
+![Topology Map](docs/images/11-topology-map.png)
+- 60FPS fluid canvas with pan, zoom, auto-fit, and minimap radar.
+- Flowing animated traffic particles on active routes and pod replica grouping.
+- Node Inspector with 1-click Logs, Exec Shell, YAML editor, and scale/restart controls.
 
-### 7. Interactive Replica Scaling Slider
-Scale Deployments, StatefulSets, and ReplicaSets with RFC 6902 JSON patch guarantees:
-![Scale Dialog](docs/images/04-scale-dialog.png)
+### 9. GitOps Studio (FluxCD)
+Full visibility and lifecycle control over FluxCD sources (`GitRepositories`, `OCIRepositories`, `Buckets`, `HelmRepositories`), `Kustomizations`, `HelmReleases`, and `ImageAutomations`:
+![GitOps Studio](docs/images/12-gitops-studio.png)
 
-### 8. In-Browser YAML Manifest IDE
-Edit, validate, and apply Kubernetes YAML and JSON manifests directly from the floating dock:
-![YAML Manifest Editor](docs/images/05-yaml-manifest-editor.png)
+### 10. Visual Helm App Store & Package Hub
+Comprehensive cloud-native app catalog (`ingress-nginx`, `cert-manager`, `kube-prometheus-stack`, `redis`, `argo-cd`, `ollama`) with visual config forms, `values.yaml` editor, revision history, and 1-click rollback:
+![Helm App Store](docs/images/13-helm-app-store.png)
 
-### 9. Liquid Glassmorphic ActionDock & Customizable Shortcuts
-Persistent theme toggling (Dark & Light modes), multi-session window management, cluster switching, and customizable keyboard shortcuts:
+### 11. System Preferences, AI Providers & Customizable Shortcuts
+Persistent theme toggling (Dark & Light modes), AI SRE Copilot provider configuration (OpenAI, Gemini, Ollama), user RBAC management, and customizable keyboard shortcuts:
 ![System Settings](docs/images/06-system-settings.png)
 
-### 10. Secure Operator Authentication Portal
-Enterprise login protected by signed JWT session tokens:
-![Login Screen](docs/images/07-login-screen.png)
+### 12. Interactive In-Pod Container Terminal (Exec Shell) & Replica Scaling
+- **In-Pod Exec Shell**: Direct WebSocket terminal execution into any container with multi-session tabs, full-screen mode, and responsive cursor resizing.
+- **Interactive Replica Scaling**: Scale Deployments, StatefulSets, and ReplicaSets with RFC 6902 JSON patch guarantees.
 
-### 11. Interactive Visual Topology & Dependency Graph ("Kubernetes Mind Map")
-End-to-end visual dependency and live traffic map connecting Ingresses $\to$ Services $\to$ Workloads $\to$ Pods $\to$ Nodes & Storage:
-- 60FPS fluid canvas with pan, zoom, auto-fit, and minimap radar.
-- Flowing animated traffic particles on active routes.
-- Pod replica grouping to eliminate clutter in large deployments.
-- Node Inspector with 1-click Logs, Exec Shell, YAML editor, and scale/restart controls.
-- Accessible via shortcut (`Alt+T`), the ActionDock, and the Overview Observability matrix.
-
-### 12. AI-Powered Root-Cause Analysis (RCA) Engine
+### 13. NextKube AI SRE Copilot & Root-Cause Analysis (RCA)
 1-click SRE diagnosis for failing or crashing pods (`CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, `Pending`):
 - Correlates termination exit codes, Kubernetes warning events, and container log crash dumps.
-- Identifies root cause and generates concrete, executable YAML remediation patches (e.g. Memory limit bumps, command fixes).
-- 1-click **"Apply Remediation Patch"** directly into the cluster with automatic audit trail logging.
+- Generates concrete, dry-run validated YAML remediation patches with visual diff preview and 1-click **"Apply Remediation Patch"** with audit trail logging.
 
-### 13. Universal Command Palette Omnibar (`Ctrl+K` / `Cmd+K`)
-Sub-50ms keyboard-driven command center:
-- Fast fuzzy search across connected clusters, namespaces, workloads, and system commands.
-- Switch clusters, change namespaces, toggle visual topology, or launch KubeConsole without touching the mouse.
-- Integrated into the ActionDock, the search bar, and accessible via customizable shortcuts.
-
-### 14. Visual Helm App Store & Package Hub
-Comprehensive cloud-native app catalog (Ingress NGINX, Cert-Manager, Prometheus Stack, Redis, Argo CD, Ollama):
-- Interactive visual forms mode alongside raw YAML editor for custom `values.yaml`.
-- Revision histories, atomic upgrades, and 1-click rollbacks.
-- Instant 1-click deployment with namespace selection and real-time validation.
+### 14. Universal Command Palette Omnibar (`Ctrl+K` / `Cmd+K`)
+Sub-50ms keyboard-driven command center to jump across clusters, namespaces, resources, and tools without touching the mouse.
 
 ### 15. In-Browser Port-Forwarding Manager & Microservice Tunnel
-Direct TCP & HTTP forwarding into private pods and services without local CLI setup:
-- Expose internal Redis caches, PostgreSQL databases, and microservices directly onto host ports (`localhost:<port>`).
-- Live telemetry for active connections, bytes transferred, and tunnel state.
-- 1-click **"Open Browser"** to launch internal web dashboards in new tabs, copy local URLs, or copy native `kubectl` commands.
-- Accessible via shortcut (`Alt+P`), Pod/Service row actions, Command Palette, and ActionDock.
+Direct TCP & HTTP forwarding into private pods and services (`localhost:<port>`) with live connection telemetry and 1-click **"Open Browser"** launch.
 
 ### 16. Visual YAML Diff & Historical Change Timeline ("GitOps Time Machine")
-Full visual diffing and revision timeline across workload rollouts:
-- **Interactive Revision Timeline**: Step backward and forward through Deployment, StatefulSet, and DaemonSet revisions with human-readable timestamps and change causes.
-- **Split Side-by-Side & Unified Views**: Color-coded red/green diff view with line numbers and syntax highlighting.
-- **Sanitize K8s Metadata**: 1-click toggle to strip transient metadata noise (`managedFields`, `resourceVersion`, timestamps) to reveal semantic configuration changes.
-- **1-Click Rollback**: Revert workloads to any historical revision with progressive zero-downtime rolling restart.
-- **Unified Patch Export**: Copy or download standard `.patch` files directly from the browser.
+Interactive revision timeline, split/unified diff views, metadata noise sanitization, `.patch` export, and 1-click rollback.
 
-### 17. ConfigMap & Secret Drift Detector
-Proactive discovery and remediation of pods running stale configuration:
-- Scans all workloads and compares ConfigMap/Secret update timestamps against running pod initialization times.
-- Identifies exact stale pods running outdated configurations after ConfigMaps or Secrets were updated.
-- 1-click **"Zero-Downtime Rolling Sync"** to restart pods and mount the latest configuration without downtime.
-- Accessible via shortcut (`Alt+C`), the left sidebar, Command Palette, and ActionDock with a live drift warning counter badge.
+### 17. ConfigMap & Secret Drift Detector & Security CIS Audit
+- **Drift Detector**: Identifies pods running stale ConfigMaps/Secrets and triggers 1-click zero-downtime rolling syncs.
+- **Security & CIS Audit**: Scans workloads and RBAC posture for privileged containers, missing resource limits, and cluster-admin risks.
 
 ---
 

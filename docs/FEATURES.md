@@ -6,23 +6,27 @@ NextKube equips operators and platform teams with a modern dashboard that replac
 
 ## 🌟 Visual Feature Showcase
 
-### 1. Cluster Observability & Workload Matrix
-![Cluster Overview](images/01-cluster-overview.png)
-- **Resource Allocation Gauges**: Real-time CPU and Memory allocation cards with usage percentages and dynamic progress bars.
-- **Workload Fleet Health Matrix**: Interactive breakdown of Deployments, DaemonSets, StatefulSets, Services, Ingresses, and PVCs with healthy-versus-total counts.
-- **Real-Time Warning Alerts & Events Stream**: Highlights warning events, affected workloads, namespaces, and timestamps.
-- **Node Fleet Health & Capacity Table**: Live node status, roles, CPU/Memory reservation, Kubernetes version, and internal IPs.
+### 1. Secure Authentication Portal
+![Login Screen](images/07-login-screen.png)
+- **JWT Session Protection**: High-security, encrypted session tokens stored in HTTP-only cookies.
+- **Role-Based Access Control**: Pre-configured operator profiles (`admin`, `operator`, `viewer`) preventing unauthorized resource destruction.
 
 ---
 
-### 2. Pod Management & Row-Level Actions
+### 2. Cluster Observability & Workload Matrix
+![Cluster Overview](images/01-cluster-overview.png)
+- **Resource Allocation Gauges**: Real-time CPU and Memory allocation cards with usage percentages and dynamic progress bars.
+- **Node Capacity Heatmap & Needs Attention Triage**: Live node readiness cards paired with an actionable triage queue for failing pods and warning events.
+- **Cluster Health Anomaly Banner**: Automatic detection of crash loops, high restarts, and warning anomalies with 1-click **AI Diagnose Events**.
+- **Collapsible Mini-Rail Sidebar**: Expandable/collapsible left navigation (`246px` ↔ `64px`) with live resource count pills and instant navigation filtering.
+
+---
+
+### 3. Pod Management, Cozy/Compact Density & Hover-Reveal Actions
 ![Pods Management](images/02-pods-management.png)
-- **Inline Pod Actions**: Direct action buttons on every pod row:
-  - 📜 **View Logs**: Tail real-time stdout/stderr streams.
-  - 💻 **Terminal Exec**: Open a live shell into any container in the pod.
-  - 🔄 **Restart Pod**: Safely delete the pod to allow its controller to respawn a clean replacement.
-  - 🗑️ **Delete**: Terminate unwanted or stuck pods.
-- **Resource Search & Filtering**: Instant client-side search by pod name or namespace.
+- **Cozy / Compact Density Toggle**: Switch table row density on the fly with `localStorage` persistence.
+- **Hover-Reveal Inline Actions**: Clean rows at rest with hover-revealed actions for **Logs**, **Exec**, **AI Diagnose**, **Restart**, and **Delete**.
+- **Quick Status Filters**: Instant `All`, `Running`, and `Issues` filter pills paired with live search.
 
 ---
 
@@ -71,11 +75,10 @@ NextKube equips operators and platform teams with a modern dashboard that replac
 
 ---
 
-### 8. In-App YAML Manifest IDE
+### 8. Multi-Document In-App YAML Manifest IDE
 ![YAML Manifest Editor](images/05-yaml-manifest-editor.png)
-- **Apply & Create**: Paste or edit raw Kubernetes YAML/JSON manifests directly from the browser.
-- **Syntax Highlighting & Formatting**: Integrated manifest editor with syntax highlighting and line numbering.
-- **Direct Cluster Mutation**: Validates manifests against the target cluster schema and applies updates safely.
+- **Single & Multi-Document (`---`) Apply**: Paste or edit single or multi-document Kubernetes YAML/JSON manifests directly from the browser.
+- **Full Kubernetes Kind Support**: Powered by `KubernetesObjectApi` (create & Server-Side Apply patch) across Deployments, Services, Ingresses, ConfigMaps, Secrets, NetworkPolicies, and CRDs, with inline error diagnostics.
 
 ---
 
@@ -88,14 +91,8 @@ NextKube equips operators and platform teams with a modern dashboard that replac
 
 ---
 
-### 10. Secure Authentication Portal
-![Login Screen](images/07-login-screen.png)
-- **JWT Session Protection**: High-security, encrypted session tokens stored in HTTP-only cookies.
-- **Role-Based Access Control**: Pre-configured operator profiles (`admin`, `operator`, `viewer`) preventing unauthorized resource destruction.
-
----
-
-### 11. Interactive Visual Topology & Dependency Graph ("Kubernetes Mind Map")
+### 10. Interactive Visual Topology & Dependency Graph ("Kubernetes Mind Map")
+![Topology Map](images/11-topology-map.png)
 - **End-to-End Architecture Flow**: Renders live relationships from edge routing to physical compute:
   - $\text{Ingress / Gateway} \longrightarrow \text{Services} \longrightarrow \text{Workloads (Deployments / DaemonSets / StatefulSets)} \longrightarrow \text{Pods} \longrightarrow \text{Nodes \& Storage (PVCs)}$
 - **Smooth 60FPS Pan & Zoom Canvas**: Drag-to-pan, wheel zoom, auto-fit to screen, and real-time minimap radar.
@@ -129,6 +126,7 @@ Keyboard-driven omnibar designed for sub-50ms operations:
 ---
 
 ### 17. Visual Helm App Store & Package Hub
+![Helm App Store](images/13-helm-app-store.png)
 Enterprise-grade cloud-native application management:
 - **Curated Catalog**: Built-in support for industry-standard charts (`ingress-nginx`, `cert-manager`, `kube-prometheus-stack`, `redis`, `argo-cd`, `ollama`).
 - **Interactive Visual Config Mode**: Form-driven parameter configuration with real-time toggle switches, replica counts, and ingress hosts.
@@ -181,3 +179,10 @@ Proactive detection of running pods executing with stale configurations:
 - **Stale Pod Telemetry**: Compares ConfigMap/Secret modification timestamps against running pod launch times and identifies exactly which pods are running outdated configurations (`e.g., 3/3 pods scheduled before update`).
 - **1-Click Zero-Downtime Sync**: Trigger a progressive rolling update directly from the drawer or row menu to recreate pods with the latest configuration without application downtime.
 - **Global Drawer & Omnibar Access**: Dedicated drawer accessible via `Alt+C`, Command Palette, Sidebar, or ActionDock with a live drift warning counter badge.
+
+---
+
+### 22. GitOps Studio (FluxCD) & Security CIS Audit
+![GitOps Studio](images/12-gitops-studio.png)
+- **FluxCD GitOps Lifecycle**: Manage `GitRepositories`, `OCIRepositories`, `Buckets`, `HelmRepositories`, `Kustomizations`, `HelmReleases`, and `ImageAutomations` with 1-click reconcile and deploy dialogs.
+- **Security & CIS Audit**: Inspect cluster RBAC posture, privileged pods, and resource limit compliance.
