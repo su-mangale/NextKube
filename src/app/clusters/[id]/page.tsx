@@ -3606,17 +3606,6 @@ spec:
                   onOpenConsole={handleToggleConsole}
                   onOpenLogs={(res, kind) => handleOpenLogs(res, kind)}
                   onRefresh={handleRefreshAll}
-                  onApplyYaml={() => {
-                    setCreateDialogOpen(true);
-                    setTopWindow('yamlCreate');
-                  }}
-                  onAskAiCluster={() =>
-                    setDiagnosticTarget({
-                      type: 'cluster',
-                      name: clusterMeta?.name || effectiveClusterId,
-                      namespace: selectedNamespace === 'all' ? 'all' : selectedNamespace,
-                    })
-                  }
                 />
               )}
 
